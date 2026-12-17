@@ -1,0 +1,43 @@
+# --- Terraform ---
+# État : contient les OCID, l'IP publique et toute la description de l'infra
+*.tfstate
+*.tfstate.*
+.terraform/
+# Variables réelles (OCID du compte) : seul terraform.tfvars.example est versionné
+*.tfvars
+!*.tfvars.example
+# Plans enregistrés (peuvent contenir des valeurs sensibles)
+tfplan
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# Note : .terraform.lock.hcl EST versionné (versions de providers reproductibles)
+
+# --- Ansible ---
+# Vaults (même chiffrés, ils ne quittent pas la machine)
+ansible/group_vars/*/vault.yml
+ansible/group_vars/vault.yml
+.vault_pass*
+*.retry
+ansible/.ansible/
+.ansible/
+
+# --- Clés et secrets (garde-fou) ---
+*.pem
+*.key
+.env
+.env.*
+oci_config*
+
+# --- Divers ---
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.log

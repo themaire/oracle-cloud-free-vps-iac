@@ -1,0 +1,19 @@
+- name: Configure the Oracle Cloud VPS and install Hermes Agent
+
+  hosts: vps
+
+  become: true
+  gather_facts: true
+
+  vars:
+    # Tâches de base (utilisateur, SSH, locale, swap, zswap, mises à jour auto, fail2ban...)
+    do_mandatory: true
+
+    # Tâches optionnelles (Docker, Hermes Agent), activées par hôte dans l'inventaire
+    do_optional: true
+
+    # Tâches expérimentales (aucune pour l'instant)
+    do_experimental: false
+
+  roles:
+    - vps_configurator

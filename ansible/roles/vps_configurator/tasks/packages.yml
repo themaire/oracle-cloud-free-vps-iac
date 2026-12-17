@@ -1,0 +1,25 @@
+---
+- name: Upgrade all packages (apt full-upgrade)
+  ansible.builtin.apt:
+    upgrade: full
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install required packages
+  ansible.builtin.apt:
+    name: "{{ vps_packages }}"
+    state: present
+
+- name: Remove packages no longer needed
+  ansible.builtin.apt:
+    autoremove: true
+
+- name: Check whether a reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: vps_reboot_required
+
+- name: Tell if a reboot is required
+  ansible.builtin.debug:
+    msg: "Un redémarrage est nécessaire (noyau mis à jour) : sudo reboot, quand ça t'arrange."
+  when: vps_reboot_required.stat.exists

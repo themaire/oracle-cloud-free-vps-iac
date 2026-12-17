@@ -1,0 +1,53 @@
+---
+# Docker depuis le dépôt officiel, version Ubuntu (repris du rôle Pi, sans le cas raspbian/armhf).
+- name: Install necessary packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - python3-debian # requis par deb822_repository
+    state: present
+
+- name: Get the packages architecture (dpkg)
+  ansible.builtin.command:
+    cmd: dpkg --print-architecture
+  register: docker_dpkg_arch
+  changed_when: false
+  check_mode: false
+
+- name: Add Docker repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "https://download.docker.com/linux/ubuntu"
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: stable
+    architectures: "{{ docker_dpkg_arch.stdout | trim }}"
+    signed_by: "https://download.docker.com/linux/ubuntu/gpg"
+    state: present
+  register: docker_repository
+
+- name: Install Docker packages
+  ansible.builtin.apt:
+    update_cache: "{{ docker_repository.changed }}"
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+
+- name: Ensure Docker service is started and enabled on boot
+  ansible.builtin.systemd:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Add admin users to the docker group
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    groups: docker
+    append: true
+  loop: "{{ users_admin }}"
+  loop_control:
+    label: "{{ item.name }}"

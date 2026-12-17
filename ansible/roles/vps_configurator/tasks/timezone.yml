@@ -1,0 +1,6 @@
+---
+# Le module timezone passe par timedatectl (systemd), plus propre que la copie de /etc/localtime
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ vps_timezone }}"
+  notify: Restart cron

@@ -1,0 +1,16 @@
+galaxy_info:
+  role_name: vps_configurator
+  namespace: themaire
+  author: Nicolas ELIE
+  description: Configure un VPS Ubuntu (Oracle Cloud Always Free) et y installe Hermes Agent. Adapté de raspberry_pi_configurator.
+  license: MIT
+  min_ansible_version: "2.19"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+  galaxy_tags:
+    - vps
+    - oracle
+    - ubuntu
+    - hermes

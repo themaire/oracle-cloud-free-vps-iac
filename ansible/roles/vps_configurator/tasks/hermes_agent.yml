@@ -1,0 +1,161 @@
+---
+# Hermes Agent (Nous Research) — https://github.com/NousResearch/hermes-agent
+# Installé dans le compte dédié « hermes », sans sudo : code dans ~/.hermes/hermes-agent,
+# commande ~/.local/bin/hermes, données et config dans ~/.hermes (config.yaml + .env).
+
+- name: Check that the vault placeholders were filled in
+  ansible.builtin.assert:
+    that: vps_hermes_env | dict2items | selectattr('value', 'search', 'COLLE-ICI|change-me') | list | length == 0
+    fail_msg: "Le vault contient encore des valeurs à remplacer (COLLE-ICI / change-me) : ansible-vault edit group_vars/vps/vault.yml"
+    quiet: true
+
+- name: Install Hermes prerequisites
+  ansible.builtin.apt:
+    name:
+      - git
+      - curl
+      - tar
+      - coreutils
+      - libatomic1 # sinon l'installeur tente un « sudo -n » que l'utilisateur hermes n'a pas
+      - acl # permet à Ansible de devenir un utilisateur non privilégié (become_user)
+    state: present
+
+- name: Create the hermes user (no sudo, no password)
+  ansible.builtin.user:
+    name: "{{ vps_hermes_user }}"
+    home: "{{ vps_hermes_home }}"
+    shell: /bin/bash
+    password_lock: true
+    groups: "{{ ['docker'] if (docker | default(false) | bool) else [] }}"
+    append: true
+
+# Systemd garde la session utilisateur de hermes active même sans connexion
+- name: Enable linger for the hermes user
+  ansible.builtin.command:
+    cmd: "loginctl enable-linger {{ vps_hermes_user }}"
+    creates: "/var/lib/systemd/linger/{{ vps_hermes_user }}"
+
+# Script téléchargé dans un fichier (pas de curl | bash) : on peut le relire si besoin
+- name: Download the Hermes installer
+  ansible.builtin.get_url:
+    url: "{{ vps_hermes_install_url }}"
+    dest: "{{ vps_hermes_home }}/hermes-install.sh"
+    mode: '0700'
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+
+- name: Install Hermes Agent (non interactive, may take several minutes)
+  ansible.builtin.command:
+    cmd: "bash {{ vps_hermes_home }}/hermes-install.sh {{ vps_hermes_install_flags }}"
+    creates: "{{ vps_hermes_home }}/.local/bin/hermes"
+    chdir: "{{ vps_hermes_home }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  notify: Restart hermes gateway
+
+- name: Update Hermes Agent
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes update"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  changed_when: true
+  when: vps_hermes_update | bool
+  notify: Restart hermes gateway
+
+- name: Read the installed version
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes --version"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  register: vps_hermes_version
+  changed_when: false
+  failed_when: false
+
+- name: Show the installed version
+  ansible.builtin.debug:
+    msg: "Hermes Agent : {{ vps_hermes_version.stdout | default('version illisible') }}"
+
+- name: Ensure ~/.hermes exists
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.hermes"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+
+# Secrets (clés API, token Telegram...) : uniquement depuis le vault, fichier lisible par hermes seul
+- name: Write ~/.hermes/.env from the vault
+  ansible.builtin.template:
+    src: hermes.env.j2
+    dest: "{{ vps_hermes_home }}/.hermes/.env"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+  no_log: true
+  notify: Restart hermes gateway
+
+# Le modèle n'est réappliqué que s'il change dans l'inventaire (fichier témoin)
+- name: Remember the chosen model
+  ansible.builtin.copy:
+    dest: "{{ vps_hermes_home }}/.hermes/.ansible_model"
+    content: "{{ vps_hermes_model }}\n"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+  register: vps_hermes_model_stamp
+
+- name: Set the default model  # noqa: no-handler
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config set model {{ vps_hermes_model }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  changed_when: true
+  when: vps_hermes_model_stamp is changed
+  notify: Restart hermes gateway
+
+# La doc donne `hermes gateway` (premier plan) et le docker-compose officiel `gateway run` :
+# on lit l'aide pour choisir la bonne sous-commande au lieu de deviner.
+- name: Read the gateway help
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes gateway --help"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  register: vps_hermes_gateway_help
+  changed_when: false
+  failed_when: false
+  when: vps_hermes_gateway | bool
+
+- name: Install the hermes-gateway systemd service
+  ansible.builtin.template:
+    src: hermes-gateway.service.j2
+    dest: /etc/systemd/system/hermes-gateway.service
+    mode: '0644'
+  vars:
+    vps_hermes_gateway_cmd: "gateway{{ ' run' if (vps_hermes_gateway_help.stdout | default('')) is search('\\brun\\b') else '' }}"
+  when: vps_hermes_gateway | bool
+  notify: Restart hermes gateway
+
+- name: Enable and start hermes-gateway
+  ansible.builtin.systemd:
+    name: hermes-gateway
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: vps_hermes_gateway | bool
+
+- name: Next steps
+  ansible.builtin.debug:
+    msg:
+      - "Hermes est installé pour l'utilisateur {{ vps_hermes_user }}."
+      - "Discuter en direct : ssh {{ vps_first_admin }}@{{ ansible_host }} puis  sudo -iu {{ vps_hermes_user }} hermes"
+      - "Logs de la passerelle : journalctl -u hermes-gateway -f"

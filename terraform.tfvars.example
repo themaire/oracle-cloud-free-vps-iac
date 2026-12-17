@@ -1,0 +1,9 @@
+# Copier en terraform.tfvars et remplir. terraform.tfvars n'est pas versionné.
+compartment_id = "ocid1.tenancy.oc1..xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+# Limites Always Free Ampere A1 du compte (vérifier : Gouvernance > Limites)
+ocpus     = 2
+memory_gb = 12
+
+# Recommandé : restreindre SSH à son IP
+# ssh_allowed_cidr = "203.0.113.10/32"

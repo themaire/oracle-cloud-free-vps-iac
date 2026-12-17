@@ -1,0 +1,73 @@
+---
+# Repris de raspberry_pi_configurator. Différence VPS : le compte par défaut est « ubuntu »
+# (pas « pi ») et on ne le verrouille pas, c'est l'accès de secours par la console Oracle.
+- name: "Create Group Admin"
+  ansible.builtin.group:
+    name: "admin"
+    state: present
+
+- name: "Create Admin User Accounts"
+  ansible.builtin.user:
+    name: "{{ admin_user.name }}"
+    # Sel fixe par utilisateur et par machine : sinon le mot de passe est réécrit à chaque passage
+    password: "{{ admin_user.password | password_hash('sha512', 65534 | random(seed=inventory_hostname ~ admin_user.name) | string) }}"
+    groups: "admin"
+    append: true
+    shell: /bin/bash
+  loop: "{{ users_admin }}"
+  loop_control:
+    loop_var: admin_user
+    label: "{{ admin_user.name }}"
+  no_log: true
+
+- name: "Check that each admin has a public key file"
+  ansible.builtin.assert:
+    that: lookup('file', 'files/' + admin_name + '.key.pub', errors='ignore') | default('', true) | length > 0
+    fail_msg: >-
+      Clé publique introuvable pour {{ admin_name }} : créez files/{{ admin_name }}.key.pub
+      à côté du playbook (ex. cp ~/.ssh/id_ed25519.pub files/{{ admin_name }}.key.pub).
+    quiet: true
+  loop: "{{ users_admin | map(attribute='name') | list }}"
+  loop_control:
+    loop_var: admin_name
+
+- name: "Add Authorized Keys"
+  ansible.posix.authorized_key:
+    user: "{{ admin_name }}"
+    key: "{{ lookup('file', 'files/' + admin_name + '.key.pub') }}"
+  loop: "{{ users_admin | map(attribute='name') | list }}"
+  loop_control:
+    loop_var: admin_name
+
+# Fichier dédié dans sudoers.d plutôt que modifier /etc/sudoers (Ubuntu le gère via ses paquets)
+- name: "Allow Admin Users to Sudo Without a Password"
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-admin
+    content: "%admin ALL=(ALL) NOPASSWD: ALL\n"
+    mode: '0440'
+    owner: root
+    group: root
+    validate: /usr/sbin/visudo -cf %s
+
+# Verrouillage du compte par défaut « ubuntu » (vps_lock_default_user, voir defaults).
+# Le compte et son dossier sont gardés. Pour le réactiver : sudo usermod -U -e '' ubuntu
+- name: "Look for the default account"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ vps_default_user }}"
+    fail_key: false
+  when: vps_lock_default_user | bool
+
+- name: "Lock the default account (password locked and account expired, which also refuses SSH keys)"
+  ansible.builtin.user:
+    name: "{{ vps_default_user }}"
+    password_lock: true
+    expires: 86400 # expiré au 2 janvier 1970 : bloque aussi les clés SSH, que -L seul laisse passer
+  when:
+    - vps_lock_default_user | bool
+    - (ansible_facts.getent_passwd | default({})).get(vps_default_user) is not none
+    # Garde-fous : ne jamais couper la branche sur laquelle Ansible est assis
+    - (ansible_user | default('')) != vps_default_user
+    - vps_default_user not in (users_admin | default([]) | map(attribute='name') | list)
+    # Et seulement si au moins un admin peut se connecter par clé
+    - users_admin | default([]) | length > 0

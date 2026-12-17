@@ -1,0 +1,51 @@
+---
+# zswap : cache compressé en RAM devant le swap (repris du rôle Pi).
+# Réglages écrits dans /sys au démarrage par systemd-tmpfiles.
+- name: Check that the kernel provides zswap
+  ansible.builtin.stat:
+    path: /sys/module/zswap/parameters/enabled
+  register: vps_zswap_sysfs
+
+# Ubuntu : lz4 est un module, on le charge à chaque démarrage avant d'en faire le compresseur
+- name: Load the compressor module at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/zswap.conf
+    content: "{{ vps_zswap_compressor }}\n"
+    mode: '0644'
+  when: vps_zswap_sysfs.stat.exists
+
+- name: Load the compressor module now
+  community.general.modprobe:
+    name: "{{ vps_zswap_compressor }}"
+    state: present
+  when: vps_zswap_sysfs.stat.exists
+
+- name: Configure zswap at every boot
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/zswap.conf
+    content: |
+      # Managed by Ansible (vps_configurator, zswap.yml)
+      w /sys/module/zswap/parameters/compressor       - - - - {{ vps_zswap_compressor }}
+      w /sys/module/zswap/parameters/zpool            - - - - {{ vps_zswap_zpool }}
+      w /sys/module/zswap/parameters/max_pool_percent - - - - {{ vps_zswap_max_pool_percent }}
+      w /sys/module/zswap/parameters/enabled          - - - - Y
+    mode: '0644'
+  when: vps_zswap_sysfs.stat.exists
+  register: vps_zswap_conf
+
+- name: Apply zswap settings now  # noqa: no-handler
+  ansible.builtin.command:
+    cmd: systemd-tmpfiles --create /etc/tmpfiles.d/zswap.conf
+  changed_when: true
+  when: vps_zswap_conf is changed
+
+- name: Read zswap state
+  ansible.builtin.command:
+    cmd: grep -H . /sys/module/zswap/parameters/enabled /sys/module/zswap/parameters/compressor /sys/module/zswap/parameters/max_pool_percent
+  register: vps_zswap_state
+  changed_when: false
+  when: vps_zswap_sysfs.stat.exists
+
+- name: Show zswap state
+  ansible.builtin.debug:
+    msg: "{{ vps_zswap_state.stdout_lines | default(['zswap indisponible sur ce noyau']) }}"

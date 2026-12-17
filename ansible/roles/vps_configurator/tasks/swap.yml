@@ -1,0 +1,53 @@
+---
+# Les images Ubuntu d'Oracle Cloud n'ont pas de swap. On crée un fichier de swap
+# (remplace dphys-swapfile / bigger_swap.yml du Pi) ; zswap.yml le compresse en RAM.
+- name: Check for an existing swap file
+  ansible.builtin.stat:
+    path: "{{ vps_swap_file }}"
+  register: vps_swap_stat
+
+- name: Create the swap file
+  ansible.builtin.command:
+    cmd: "fallocate -l {{ vps_swap_size_mb }}M {{ vps_swap_file }}"
+    creates: "{{ vps_swap_file }}"
+  register: vps_swap_created
+
+- name: Secure the swap file
+  ansible.builtin.file:
+    path: "{{ vps_swap_file }}"
+    mode: '0600'
+    owner: root
+    group: root
+
+- name: Format the swap file  # noqa: no-handler
+  ansible.builtin.command:
+    cmd: "mkswap {{ vps_swap_file }}"
+  changed_when: true
+  when: vps_swap_created is changed
+
+- name: Declare the swap in fstab
+  ansible.posix.mount:
+    src: "{{ vps_swap_file }}"
+    path: none
+    fstype: swap
+    opts: sw
+    state: present
+
+- name: Check active swaps
+  ansible.builtin.command:
+    cmd: swapon --show=NAME --noheadings
+  register: vps_swapon
+  changed_when: false
+
+- name: Enable the swap
+  ansible.builtin.command:
+    cmd: "swapon {{ vps_swap_file }}"
+  changed_when: true
+  when: vps_swap_file not in vps_swapon.stdout
+
+- name: Set swappiness
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{ vps_swappiness }}"
+    sysctl_file: /etc/sysctl.d/99-swap.conf
+    reload: true

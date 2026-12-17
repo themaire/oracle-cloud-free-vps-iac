@@ -1,0 +1,25 @@
+---
+- name: Install locales
+  ansible.builtin.apt:
+    name: locales
+    state: present
+
+- name: Setup locale
+  community.general.locale_gen:
+    name: '{{ vps_locale }}'
+    state: present
+
+- name: Set default locale
+  ansible.builtin.copy:
+    dest: /etc/default/locale
+    content: |
+      LANG={{ vps_locale }}
+      LC_CTYPE={{ vps_locale }}
+      LC_MESSAGES={{ vps_locale }}
+    mode: '0644'
+
+- name: Install French man pages
+  ansible.builtin.apt:
+    name: manpages-fr
+    state: present
+  when: vps_locale is match('fr_')

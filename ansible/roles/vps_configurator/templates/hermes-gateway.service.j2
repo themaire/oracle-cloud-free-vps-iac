@@ -1,0 +1,23 @@
+# Managed by Ansible (vps_configurator)
+[Unit]
+Description=Hermes Agent messaging gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ vps_hermes_user }}
+Group={{ vps_hermes_user }}
+WorkingDirectory={{ vps_hermes_home }}
+Environment=HOME={{ vps_hermes_home }}
+Environment=PATH={{ vps_hermes_home }}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart={{ vps_hermes_home }}/.local/bin/hermes {{ vps_hermes_gateway_cmd }}
+Restart=on-failure
+RestartSec=10
+# Durcissement léger : l'agent garde le droit d'écrire chez lui et dans /tmp
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

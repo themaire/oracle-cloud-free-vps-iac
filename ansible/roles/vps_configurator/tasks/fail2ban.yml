@@ -1,0 +1,28 @@
+---
+# Le pare-feu réseau est géré par Oracle (security list Terraform + iptables de l'image).
+# On n'ajoute pas ufw : les images Oracle ont leurs propres règles iptables, les mélanger
+# risque de couper l'accès. fail2ban bannit les IP qui insistent sur SSH.
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+
+- name: Configure the sshd jail
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      # Managed by Ansible (vps_configurator)
+      [sshd]
+      enabled = true
+      backend = systemd
+      port = {{ vps_ssh_port | default('ssh') }}
+      bantime = {{ vps_fail2ban_bantime }}
+      maxretry = {{ vps_fail2ban_maxretry }}
+    mode: '0644'
+  notify: Restart fail2ban
+
+- name: Ensure fail2ban is started
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: started
+    enabled: true

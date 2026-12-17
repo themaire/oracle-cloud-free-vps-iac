@@ -1,0 +1,2 @@
+skip_list:
+  - var-naming[no-role-prefix] # préfixe court vps_, comme raspberry_pi_ dans le rôle Pi

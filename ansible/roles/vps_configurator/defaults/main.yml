@@ -1,0 +1,121 @@
+---
+# Variables du rôle vps_configurator (adapté de themaire/ansible-role-raspberry_pi_configurator)
+# Même principe : des catégories de tâches activables, chaque tâche activable.
+
+vps_tasks:
+  intro:
+    active: true
+    tasks:
+      - name: facts.yml
+        active: true
+  mandatory:
+    active: "{{ do_mandatory | default(true) }}"
+    tasks:
+      - name: packages.yml
+        active: true
+      - name: add_user.yml
+        active: true
+      - name: ssh.yml
+        active: true
+      - name: bash_conf_files.yml
+        active: true
+      - name: setup_zsh.yml
+        active: true
+      - name: locale.yml
+        active: true
+      - name: timezone.yml
+        active: true
+      - name: hostname.yml
+        active: true
+      - name: swap.yml
+        active: true
+      - name: zswap.yml
+        active: true
+      - name: unattended_upgrades.yml
+        active: true
+      - name: fail2ban.yml
+        active: true
+  optional:
+    active: "{{ do_optional | default(false) }}"
+    tasks:
+      - name: install_docker.yml
+        active: "{{ docker | default(false) | bool }}"
+      - name: hermes_agent.yml
+        # Hermes Agent (Nous Research) : mettre `hermes_agent: true` sur l'hôte dans l'inventaire
+        active: "{{ hermes_agent | default(false) | bool }}"
+  experimental:
+    active: "{{ do_experimental | default(false) }}"
+    tasks: []
+
+# Premier admin
+vps_first_admin: nico
+
+# Verrouille le compte par défaut « ubuntu » de l'image (comme « pi » dans le rôle Raspberry Pi).
+# Ignoré automatiquement quand Ansible est connecté en ubuntu (premier passage) ou si ubuntu
+# fait partie de users_admin. Secours : console série Oracle avec un admin et son mot de passe.
+vps_lock_default_user: true
+vps_default_user: ubuntu
+
+# === Régional ===
+vps_locale: "fr_FR.UTF-8"
+vps_timezone: "Europe/Paris"
+
+# Paquets supplémentaires
+vps_packages:
+  - tzdata
+  - git
+  - tmux
+  - vim
+  - htop
+  - nmon
+  - curl
+  - jq
+  - fastfetch
+
+# === SSH (ssh.yml) ===
+# Connexion uniquement par clé ; root interdit. Port inchangé par défaut :
+# s'il change, ouvrir aussi le port dans la security list Oracle (Terraform) !
+# vps_ssh_port: 22
+vps_ssh_password_authentication: false
+
+# === Swap (swap.yml) ===
+# Les images Ubuntu d'Oracle n'ont pas de swap. Fichier de swap + zswap devant.
+vps_swap_file: /swapfile
+vps_swap_size_mb: 2048
+vps_swappiness: 10
+
+# zswap (zswap.yml) : cache compressé en RAM devant le swap
+vps_zswap_compressor: lz4 # lz4 (le plus rapide), zstd (meilleur taux), lzo
+vps_zswap_zpool: zsmalloc
+vps_zswap_max_pool_percent: 20
+
+# === Mises à jour de sécurité automatiques (unattended_upgrades.yml) ===
+vps_unattended_reboot: false # true : redémarre seul si une mise à jour le demande
+vps_unattended_reboot_time: "04:30"
+
+# === fail2ban (fail2ban.yml) ===
+vps_fail2ban_bantime: 1h
+vps_fail2ban_maxretry: 5
+
+# === ZSH ===
+vps_oh_my_zsh_url: "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
+vps_fzf_repo_url: "https://github.com/junegunn/fzf.git"
+vps_zsh_syntax_highlighting_url: "https://github.com/zsh-users/zsh-syntax-highlighting.git"
+vps_zsh_autosuggestions_url: "https://github.com/zsh-users/zsh-autosuggestions.git"
+vps_zsh_custom_dir: "/home/{{ zsh_user.name }}/.zsh"
+
+# === Hermes Agent (hermes_agent.yml) ===
+# Utilisateur dédié, SANS sudo : l'agent exécute des commandes, il ne doit pas être admin.
+vps_hermes_user: hermes
+vps_hermes_home: "/home/{{ vps_hermes_user }}"
+vps_hermes_install_url: "https://hermesagent.com/install.sh"
+vps_hermes_install_flags: "--non-interactive --skip-browser --skip-computer-use --no-gateway-service"
+# Modèle par défaut (format fournisseur/modèle, voir `hermes model`)
+vps_hermes_model: "anthropic/claude-sonnet-5.5"
+# Variables secrètes écrites dans ~/.hermes/.env (clés API, token Telegram...).
+# À définir dans le vault : vault_hermes_env (dictionnaire NOM: valeur).
+vps_hermes_env: {}
+# Lance la passerelle de messagerie (Telegram, Discord...) comme service systemd
+vps_hermes_gateway: true
+# true : lance `hermes update` à ce passage (mise à jour vers la dernière version stable)
+vps_hermes_update: false

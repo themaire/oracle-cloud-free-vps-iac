@@ -1,0 +1,95 @@
+# VPS Oracle Cloud Always Free — Terraform + Ansible + Hermes Agent
+
+[![lint](../../actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml)
+
+Ce projet crée un VPS ARM **gratuit** sur Oracle Cloud avec **Terraform**. Il le configure ensuite avec **Ansible** et y déploie un agent IA, [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), qu'on pilote depuis Telegram.
+
+Une seule commande va du compte cloud vide à l'agent en service. Elle reste dans les limites gratuites d'Oracle et peut être relancée sans risque.
+
+```mermaid
+flowchart LR
+    dev["Poste admin<br/>(Terraform, Ansible)"] -- "terraform apply" --> oci
+    dev -- "ansible-playbook (SSH)" --> vm
+    subgraph oci["Oracle Cloud · eu-paris-1 (Always Free)"]
+        subgraph vcn["VCN 10.0.0.0/16"]
+            subgraph sn["Sous-réseau public 10.0.1.0/24 · security list : SSH seul"]
+                vm["VM.Standard.A1.Flex<br/>Ampere ARM · Ubuntu 24.04<br/>Hermes Agent"]
+            end
+        end
+        igw["Internet Gateway"]
+    end
+    vm --- igw
+    vm -- "API LLM (sortant)" --> llm["OpenRouter"]
+    vm -- "long polling (sortant)" --> tg["Telegram"]
+```
+
+Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle. Seul SSH entre sur la VM.
+
+## Ce que montre le projet
+
+| Domaine | Mise en œuvre |
+|---|---|
+| **Infrastructure as Code** | Terraform, provider `oracle/oci` : VCN, sous-réseau, passerelle Internet, routage, security list, instance *flex*. Image Ubuntu trouvée automatiquement (data source), versions des providers figées (`.terraform.lock.hcl`). |
+| **Contraintes réelles du cloud** | Limites du compte lues par l'API (`oci_limits`), différentes des limites gratuites annoncées. Gestion de l'erreur `Out of host capacity` par un script de relance (`retry-apply.sh`). |
+| **Gestion de configuration** | Rôle Ansible `vps_configurator` organisé en catégories de tâches activables (`mandatory` / `optional` / `experimental`). Il vient de mon rôle [raspberry_pi_configurator](https://github.com/themaire/ansible-role-raspberry_pi_configurator), adapté à un serveur cloud. |
+| **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
+| **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
+| **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
+
+## Arborescence
+
+```
+.
+├── versions.tf · variables.tf · network.tf · compute.tf · outputs.tf   # Terraform
+├── terraform.tfvars.example
+├── retry-apply.sh                  # relance apply tant que la capacité A1 manque
+├── ansible/
+│   ├── deploy.sh                   # procédure complète : VM -> SSH -> playbook
+│   ├── play_vps.yml · inventory.yml · ansible.cfg · requirements.yml
+│   ├── group_vars/vps/vps.yml      # (+ vault.yml chiffré, non versionné)
+│   ├── group_vars/vault.yml.example
+│   └── roles/vps_configurator/     # defaults, tasks, handlers, templates, files
+└── .github/workflows/lint.yml
+```
+
+## Utilisation
+
+**Prérequis** : un compte Oracle Cloud (Free Tier), Terraform 1.5 ou plus, Ansible 2.19 ou plus, une clé SSH ed25519.
+
+1. **Accès API Oracle** : créer une clé API dans la console (*My profile → API keys*) et la déclarer dans `~/.oci/config`, profil `DEFAULT`.
+2. **Variables Terraform** :
+   ```bash
+   cp terraform.tfvars.example terraform.tfvars   # OCID du compte, taille de la VM
+   terraform init
+   ```
+3. **Secrets** :
+   ```bash
+   cd ansible
+   cp group_vars/vault.yml.example group_vars/vps/vault.yml
+   ansible-vault encrypt group_vars/vps/vault.yml
+   cp ~/.ssh/id_ed25519.pub files/nico.key.pub     # files/<admin>.key.pub
+   ```
+4. **Déploiement** :
+   ```bash
+   ./ansible/deploy.sh
+   ```
+   Le script crée la VM (en réessayant si Oracle manque de capacité) et attend qu'elle réponde en SSH. Il fait ensuite un premier passage en `ubuntu`, puis un second en `nico`, qui verrouille le compte `ubuntu`.
+
+Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
+
+## Bon à savoir sur l'offre Always Free
+
+- **Les limites d'un compte peuvent être plus basses que celles annoncées.** Oracle annonce 4 cœurs et 24 Go de RAM sur Ampere A1, mais certains comptes sont limités plus bas. Sur celui-ci : 2 cœurs et 12 Go. Dépasser sa limite donne l'erreur `400-LimitExceeded`.
+- **Les machines A1 sont souvent en rupture de stock.** Oracle répond alors `500-InternalError, Out of host capacity` : c'est temporaire, il suffit de relancer plus tard.
+- **Oracle peut récupérer une VM gratuite inactive.** Il le fait quand le processeur, le réseau et la mémoire restent très peu utilisés pendant 7 jours.
+
+## Statut
+
+- [x] Réseau Oracle Cloud créé par Terraform
+- [x] Rôle et playbook Ansible validés (lint, syntaxe)
+- [ ] VM A1 créée (en attente de capacité Oracle à Paris)
+- [ ] Premier déploiement de Hermes Agent
+
+## Licence
+
+MIT — Nicolas ELIE

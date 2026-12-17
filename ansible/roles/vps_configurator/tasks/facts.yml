@@ -1,0 +1,11 @@
+---
+# Remplace determine_pi_specs.yml : sur un VPS, on vérifie juste qu'on est sur la bonne cible.
+- name: Check the target is Ubuntu
+  ansible.builtin.assert:
+    that: ansible_facts.distribution == 'Ubuntu'
+    fail_msg: "Ce rôle vise Ubuntu (image Oracle Cloud), trouvé : {{ ansible_facts.distribution }}"
+    quiet: true
+
+- name: Show the machine
+  ansible.builtin.debug:
+    msg: "{{ ansible_facts.processor_vcpus | default('?') }} vCPU, {{ ansible_facts.memtotal_mb }} Mo RAM, {{ ansible_facts.architecture }}"

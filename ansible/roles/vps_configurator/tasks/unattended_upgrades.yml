@@ -1,0 +1,25 @@
+---
+# Mises à jour de sécurité automatiques : indispensable sur une machine exposée à Internet.
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+- name: Enable daily updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+    mode: '0644'
+
+- name: Configure automatic reboot
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-ansible
+    content: |
+      // Managed by Ansible (vps_configurator)
+      Unattended-Upgrade::Automatic-Reboot "{{ 'true' if vps_unattended_reboot | bool else 'false' }}";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ vps_unattended_reboot_time }}";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+    mode: '0644'

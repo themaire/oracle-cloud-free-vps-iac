@@ -1,0 +1,19 @@
+---
+- name: "Welcome message"
+  ansible.builtin.debug:
+    msg:
+      - "Hello geeks, nous allons configurer le VPS {{ inventory_hostname }}."
+      - "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}, {{ ansible_facts.architecture }}"
+      - "Paquets : {{ vps_packages }}"
+
+- name: "Include task categories"
+  ansible.builtin.include_tasks:
+    file: include_task_category.yml
+  loop:
+    - { category: "intro", tasks: "{{ vps_tasks.intro.tasks }}", active: "{{ vps_tasks.intro.active }}" }
+    - { category: "mandatory", tasks: "{{ vps_tasks.mandatory.tasks }}", active: "{{ vps_tasks.mandatory.active }}" }
+    - { category: "optional", tasks: "{{ vps_tasks.optional.tasks }}", active: "{{ vps_tasks.optional.active }}" }
+    - { category: "experimental", tasks: "{{ vps_tasks.experimental.tasks }}", active: "{{ vps_tasks.experimental.active }}" }
+  loop_control:
+    label: "{{ item.category }}"
+  when: item.active

@@ -1,0 +1,22 @@
+# Vault d'exemple : copiez-le, remplissez-le, chiffrez-le.
+#
+#   cp group_vars/vault.yml.example group_vars/vps/vault.yml
+#   ansible-vault encrypt group_vars/vps/vault.yml
+#   ansible-vault edit group_vars/vps/vault.yml      # pour le modifier ensuite
+#
+# Les vrais group_vars/*/vault.yml sont dans .gitignore : ne jamais les commiter.
+---
+# Mot de passe Unix de nico (sudo est sans mot de passe ; sert pour la console Oracle)
+vault_users_password_nico: "change-me"
+
+# Modèle par défaut de Hermes Agent (voir `hermes model` sur la VM)
+vault_hermes_model: "anthropic/claude-sonnet-5.5"
+
+# Variables écrites dans ~/.hermes/.env de l'utilisateur hermes.
+# Ne garder que le fournisseur utilisé. Noms tirés du .env.example officiel.
+vault_hermes_env:
+  OPENROUTER_API_KEY: "sk-or-change-me"
+  # ANTHROPIC_API_KEY: "sk-ant-change-me"
+  # Telegram : token donné par @BotFather, et TON identifiant numérique Telegram
+  TELEGRAM_BOT_TOKEN: "123456:change-me"
+  TELEGRAM_ALLOWED_USERS: "123456789"
