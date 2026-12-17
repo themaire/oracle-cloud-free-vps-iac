@@ -57,3 +57,9 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - L'inventaire lit l'IP avec `terraform output -raw public_ip`.
 - Procédure complète : `ansible/deploy.sh`. Elle relance la création de la VM, attend que SSH réponde, puis lance le playbook. Le premier passage se fait en `ubuntu`, les suivants en `nico`.
 - Vault : `ansible/group_vars/vps/vault.yml` (exclu de git), à créer depuis `group_vars/vault.yml.example`.
+
+## Relance de la création de la VM (relancée le 2026-12-17 21:16, jusqu'au 18 vers 21:15)
+- Processus indépendant de Claude Code (nohup + caffeinate -i, le Mac ne se met pas en veille) : `retry-apply.sh 288 300`, une tentative toutes les 5 min pendant 24 h, journal dans `retry.log` (non versionné).
+- À la fin, notification macOS « Oracle VPS » : VM créée (avec l'IP), pas de capacité, ou erreur.
+- Suivre : `tail -f retry.log` ; voir s'il tourne : `pgrep -fl retry-apply` ; l'arrêter : `pkill -f retry-apply.sh`.
+- Une fois la VM créée : `./ansible/deploy.sh` (le vault `ansible/group_vars/vps/vault.yml` est prêt et chiffré).
