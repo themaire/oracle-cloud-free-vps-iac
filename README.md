@@ -35,14 +35,14 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 | **Gestion de configuration** | Rôle Ansible `vps_configurator` organisé en catégories de tâches activables (`mandatory` / `optional` / `experimental`). Il vient de mon rôle [raspberry_pi_configurator](https://github.com/themaire/ansible-role-raspberry_pi_configurator), adapté à un serveur cloud. |
 | **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
 | **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
-| **Sauvegarde / PRA** | Playbooks `backup_hermes.yml` / `restore_hermes.yml` : archive applicative rapatriée et chiffrée (ansible-vault), rétention, restauration vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
+| **Sauvegarde / PRA** | Sauvegarde **nocturne automatique** (minuterie systemd) vers un bucket Object Storage Always Free, chiffrée avec **age** vers une clé publique : la VM ne peut ni relire, ni supprimer, ni écraser ses sauvegardes (*instance principal* + politique IAM au moindre privilège, testées). Suppression après 30 jours par règle de cycle de vie. Sauvegarde manuelle chiffrée (ansible-vault) sur le poste, restauration depuis le poste ou le bucket vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
 | **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
 
 ## Arborescence
 
 ```
 .
-├── versions.tf · variables.tf · network.tf · compute.tf · budget.tf · outputs.tf   # Terraform
+├── versions.tf · variables.tf · network.tf · compute.tf · storage.tf · budget.tf · outputs.tf   # Terraform
 ├── terraform.tfvars.example
 ├── retry-apply.sh                  # relance apply tant que la capacité A1 manque
 ├── ansible/
@@ -84,7 +84,10 @@ cd ansible
 ansible-playbook backup_hermes.yml  --vault-password-file ../vault_pass.txt   # -> backups/*.zip chiffré (ansible-vault)
 ansible-playbook restore_hermes.yml --vault-password-file ../vault_pass.txt   # dernière sauvegarde, ou -e vps_hermes_restore_file=...
 RESTORE=1 ./ansible/deploy.sh                                                  # VM neuve + mémoire restaurée
+ansible-playbook restore_hermes.yml --vault-password-file ../vault_pass.txt -e vps_hermes_restore_from=bucket  # dernière sauvegarde nocturne
 ```
+
+Chaque nuit vers 3 h, la VM sauvegarde elle-même Hermes dans le bucket `hermes-backups` (`storage.tf`), chiffré avec la clé publique age ; seule la clé privée, restée sur le poste, peut déchiffrer.
 La sauvegarde utilise `hermes backup` / `hermes import` (config, identité, mémoire, compétences, sessions), est chiffrée sur le poste car elle contient les clés API et l'historique, et les 7 dernières sont conservées. Testée : une modification de `SOUL.md` est bien annulée par la restauration (empreinte MD5 identique à l'origine).
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
@@ -104,7 +107,7 @@ Le playbook se relance sans risque pour appliquer une modification. Pour mettre 
 - [x] Premier déploiement de Hermes Agent : passerelle Telegram connectée
 - [x] Playbook idempotent vérifié : second passage complet à `changed=0`
 - [x] Sauvegarde / restauration de Hermes testées
-- [ ] Sauvegarde automatique nocturne vers Object Storage (Always Free)
+- [x] Sauvegarde automatique nocturne vers Object Storage (Always Free), restauration testée
 
 ## Licence
 

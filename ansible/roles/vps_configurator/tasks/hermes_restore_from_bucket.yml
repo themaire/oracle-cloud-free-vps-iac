@@ -1,0 +1,58 @@
+---
+# Récupère la dernière sauvegarde nocturne : la VM la télécharge (instance principal, lecture
+# seule), le poste de contrôle la déchiffre avec la clé privée age, qui ne va jamais sur la VM.
+- name: Find the latest backup in the bucket
+  ansible.builtin.command:
+    cmd: >-
+      {{ vps_backup_oci_cli_venv }}/bin/oci os object list --auth instance_principal
+      --region {{ vps_backup_region }} --namespace {{ vps_backup_namespace }}
+      --bucket-name {{ vps_backup_bucket_name }} --prefix {{ inventory_hostname }}/ --all
+      --query "sort_by(data, &name)[-1].name" --raw-output
+  register: vps_bucket_latest
+  changed_when: false
+  failed_when: vps_bucket_latest.rc != 0 or vps_bucket_latest.stdout | trim | length == 0
+
+- name: Download it on the VPS
+  ansible.builtin.command:
+    cmd: >-
+      {{ vps_backup_oci_cli_venv }}/bin/oci os object get --auth instance_principal
+      --region {{ vps_backup_region }} --namespace {{ vps_backup_namespace }}
+      --bucket-name {{ vps_backup_bucket_name }} --name {{ vps_bucket_latest.stdout | trim }}
+      --file /var/tmp/hermes-restore.zip.age
+  changed_when: true
+
+- name: Create a private temporary folder on the controller
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: hermes-restore
+  delegate_to: localhost
+  become: false
+  register: vps_bucket_restore_tmp
+
+- name: Bring the encrypted backup to the controller
+  ansible.builtin.fetch:
+    src: /var/tmp/hermes-restore.zip.age
+    dest: "{{ vps_bucket_restore_tmp.path }}/backup.zip.age"
+    flat: true
+
+- name: Remove the encrypted copy from the VPS
+  ansible.builtin.file:
+    path: /var/tmp/hermes-restore.zip.age
+    state: absent
+
+- name: Decrypt it on the controller with the private age key
+  ansible.builtin.command:
+    cmd: >-
+      age -d -i {{ vps_backup_age_identity_file | expanduser | quote }}
+      -o {{ vps_bucket_restore_tmp.path }}/backup.zip {{ vps_bucket_restore_tmp.path }}/backup.zip.age
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Use the decrypted backup as restore source
+  ansible.builtin.set_fact:
+    vps_bucket_restore_plain: "{{ vps_bucket_restore_tmp.path }}/backup.zip"
+
+- name: Show the backup taken from the bucket
+  ansible.builtin.debug:
+    msg: "Sauvegarde du bucket : {{ vps_bucket_latest.stdout | trim }}"

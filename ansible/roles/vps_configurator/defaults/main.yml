@@ -43,6 +43,9 @@ vps_tasks:
       - name: hermes_agent.yml
         # Hermes Agent (Nous Research) : mettre `hermes_agent: true` sur l'hôte dans l'inventaire
         active: "{{ hermes_agent | default(false) | bool }}"
+      - name: hermes_backup_nightly.yml
+        # Sauvegarde nocturne vers Object Storage : `hermes_backup_nightly: true` dans l'inventaire
+        active: "{{ (hermes_agent | default(false) | bool) and (hermes_backup_nightly | default(false) | bool) }}"
   experimental:
     active: "{{ do_experimental | default(false) }}"
     tasks: []
@@ -129,3 +132,16 @@ vps_hermes_backup_keep: 7
 vps_hermes_backup_vault_password_file: "{{ lookup('ansible.builtin.env', 'VAULT_PASS_FILE') | default(playbook_dir ~ '/../vault_pass.txt', true) }}"
 # Restauration : chemin d'une sauvegarde précise, sinon la plus récente de vps_hermes_backup_dir
 vps_hermes_restore_file: ""
+
+# === Sauvegarde nocturne vers Object Storage (hermes_backup_nightly.yml) ===
+# Activer par hôte avec `hermes_backup_nightly: true`. Bucket et namespace : sorties Terraform.
+vps_backup_bucket_name: hermes-backups
+vps_backup_namespace: ""
+vps_backup_region: eu-paris-1
+# Clé PUBLIQUE age : la VM chiffre, seule la clé privée (poste de contrôle) déchiffre
+vps_backup_age_recipient: ""
+vps_backup_age_identity_file: "~/.config/age/hermes-backups.key" # clé privée, sur le poste de contrôle
+vps_backup_nightly_time: "03:00"
+vps_backup_oci_cli_venv: /opt/oci-cli
+# Restauration : 'local' (dossier backups/ du poste) ou 'bucket' (dernière sauvegarde nocturne)
+vps_hermes_restore_from: local

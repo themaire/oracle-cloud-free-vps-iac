@@ -1,0 +1,12 @@
+# Managed by Ansible (vps_configurator)
+[Unit]
+Description=Sauvegarde nocturne de Hermes Agent
+
+[Timer]
+OnCalendar=*-*-* {{ vps_backup_nightly_time }}:00
+RandomizedDelaySec=15min
+# Rattrape la sauvegarde manquée si la VM était éteinte à l'heure prévue
+Persistent=true
+
+[Install]
+WantedBy=timers.target

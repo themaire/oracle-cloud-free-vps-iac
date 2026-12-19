@@ -13,3 +13,4 @@ all:
           ansible_user: nico
           docker: true
           hermes_agent: true
+          hermes_backup_nightly: true

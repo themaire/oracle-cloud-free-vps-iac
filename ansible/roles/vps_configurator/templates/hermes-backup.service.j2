@@ -1,0 +1,11 @@
+# Managed by Ansible (vps_configurator)
+[Unit]
+Description=Sauvegarde chiffrée de Hermes Agent vers Object Storage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hermes-backup-to-bucket
+Nice=10
+IOSchedulingClass=idle

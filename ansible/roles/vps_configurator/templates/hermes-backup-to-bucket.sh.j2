@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Managed by Ansible (vps_configurator, hermes_backup_nightly.yml)
+# Sauvegarde Hermes, chiffre avec age (clé publique), envoie dans Object Storage.
+set -euo pipefail
+NAME="hermes-backup-{{ inventory_hostname }}-$(date +%Y%m%d-%H%M%S).zip"
+WORK=$(mktemp -d /var/tmp/hermes-backup.XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+chown {{ vps_hermes_user }}:{{ vps_hermes_user }} "$WORK"
+chmod 700 "$WORK"
+
+runuser -u {{ vps_hermes_user }} -- env HOME={{ vps_hermes_home }} \
+  {{ vps_hermes_home }}/.local/bin/hermes backup -o "$WORK/$NAME" -k 0
+age -r {{ vps_backup_age_recipient }} -o "$WORK/$NAME.age" "$WORK/$NAME"
+rm -f "$WORK/$NAME"   # le zip en clair ne quitte jamais la VM
+
+{{ vps_backup_oci_cli_venv }}/bin/oci os object put --auth instance_principal \
+  --region {{ vps_backup_region }} --namespace {{ vps_backup_namespace }} \
+  --bucket-name {{ vps_backup_bucket_name }} --name "{{ inventory_hostname }}/$NAME.age" \
+  --file "$WORK/$NAME.age" --no-overwrite --no-multipart >/dev/null
+echo "Sauvegarde envoyée : {{ vps_backup_bucket_name }}/{{ inventory_hostname }}/$NAME.age ($(stat -c %s "$WORK/$NAME.age") octets)"

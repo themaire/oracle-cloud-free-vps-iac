@@ -1,0 +1,51 @@
+---
+# Sauvegarde nocturne de Hermes, depuis la VM, vers un bucket Object Storage Always Free.
+# - authentification « instance principal » (aucune clé API sur la VM, droits limités au bucket) ;
+# - archive chiffrée avec age vers une clé PUBLIQUE : la VM ne peut pas relire ses sauvegardes ;
+# - minuterie systemd ; le bucket supprime lui-même les sauvegardes de plus de 30 jours.
+
+- name: Check the nightly backup settings
+  ansible.builtin.assert:
+    that:
+      - vps_backup_namespace | length > 0
+      - vps_backup_age_recipient is match('^age1')
+    fail_msg: "vps_backup_namespace (sortie Terraform) et vps_backup_age_recipient (clé publique age) sont requis."
+    quiet: true
+
+- name: Install age and python3-venv
+  ansible.builtin.apt:
+    name:
+      - age
+      - python3-venv
+    state: present
+
+- name: Install the OCI CLI in a dedicated virtualenv
+  ansible.builtin.pip:
+    name: oci-cli
+    virtualenv: "{{ vps_backup_oci_cli_venv }}"
+    virtualenv_command: python3 -m venv
+
+- name: Install the backup script
+  ansible.builtin.template:
+    src: hermes-backup-to-bucket.sh.j2
+    dest: /usr/local/sbin/hermes-backup-to-bucket
+    mode: '0750'
+    owner: root
+    group: root
+
+- name: Install the systemd service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: '0644'
+  loop:
+    - hermes-backup.service
+    - hermes-backup.timer
+  register: vps_backup_units
+
+- name: Enable the nightly timer
+  ansible.builtin.systemd:
+    name: hermes-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ vps_backup_units is changed }}"

@@ -3,10 +3,16 @@
 # Par défaut la plus récente du dossier de sauvegardes ; sinon -e vps_hermes_restore_file=/chemin.zip
 # Le .env est réécrit depuis le vault ensuite : pour les secrets, c'est le vault qui fait foi.
 
+# --- Source « bucket » : dernière sauvegarde nocturne, déchiffrée sur le poste de contrôle
+- name: Fetch the latest nightly backup from the bucket
+  ansible.builtin.include_tasks: hermes_restore_from_bucket.yml
+  when: vps_hermes_restore_from == 'bucket'
+
 - name: Pick the backup to restore
   ansible.builtin.set_fact:
     vps_restore_src: >-
-      {{ vps_hermes_restore_file if vps_hermes_restore_file | length > 0
+      {{ vps_bucket_restore_plain if vps_hermes_restore_from == 'bucket'
+         else vps_hermes_restore_file if vps_hermes_restore_file | length > 0
          else (lookup('ansible.builtin.fileglob', vps_hermes_backup_dir ~ '/hermes-backup-' ~ inventory_hostname ~ '-*.zip', wantlist=True)
                | sort | last | default('')) }}
 
@@ -62,3 +68,11 @@
   ansible.builtin.systemd:
     name: hermes-gateway
     state: started
+
+- name: Delete the decrypted copy on the controller
+  ansible.builtin.file:
+    path: "{{ vps_bucket_restore_tmp.path }}"
+    state: absent
+  delegate_to: localhost
+  become: false
+  when: vps_hermes_restore_from == 'bucket'

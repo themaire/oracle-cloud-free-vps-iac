@@ -6,3 +6,7 @@ vps_hermes_model: "{{ vault_hermes_model | default('anthropic/claude-sonnet-5.5'
 
 # Secrets écrits dans ~hermes/.hermes/.env
 vps_hermes_env: "{{ vault_hermes_env }}"
+
+# Sauvegarde nocturne vers Object Storage (bucket créé par storage.tf)
+vps_backup_namespace: "{{ lookup('ansible.builtin.pipe', 'terraform -chdir=' ~ inventory_dir ~ '/.. output -raw objectstorage_namespace') }}"
+vps_backup_age_recipient: "age14muv87uud648wtls067s76qzprhs3lljyqq33rx5elvcu5ptkfpsuetajy"

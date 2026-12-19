@@ -48,3 +48,15 @@ variable "budget_amount" {
   type        = number
   default     = 1
 }
+
+# === Sauvegardes (storage.tf) ===
+variable "backup_bucket_name" {
+  type    = string
+  default = "hermes-backups"
+}
+
+variable "backup_retention_days" {
+  description = "Les sauvegardes plus anciennes sont supprimées par Object Storage (reste loin des 10 Go Always Free)"
+  type        = number
+  default     = 30
+}
