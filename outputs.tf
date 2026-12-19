@@ -9,3 +9,7 @@ output "public_ip" {
 output "ssh_command" {
   value = "ssh -i ~/.ssh/id_ed25519 ubuntu@${oci_core_instance.vps.public_ip}"
 }
+
+output "budget" {
+  value = "${oci_budget_budget.safety_net.display_name} : ${oci_budget_budget.safety_net.amount} / mois"
+}

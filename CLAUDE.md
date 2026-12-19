@@ -16,6 +16,7 @@ VPS gratuit (Always Free) sur Oracle Cloud, géré avec Terraform.
 ## Infrastructure
 - `network.tf` : VCN 10.0.0.0/16, sous-réseau public 10.0.1.0/24, Internet Gateway, security list (SSH 22 + ICMP 3/4 seulement).
 - `compute.tf` : VM `vps-free`, `VM.Standard.A1.Flex`, Ubuntu 24.04 aarch64, clé SSH `~/.ssh/id_ed25519.pub`, utilisateur `ubuntu`.
+- `budget.tf` : budget `always-free-safety-net` de 1 €/mois sur la tenancy, alertes ACTUAL ≥ 1 % et FORECAST ≥ 100 % vers `budget_alert_email` (dans `terraform.tfvars`, non versionné). Créé le 2026-12-19.
 - Ne jamais passer `ocpus` / `memory_gb` au-delà des limites ci-dessus sans vérifier d'abord la limite du compte.
 
 ## Usage prévu de la VM
@@ -60,6 +61,7 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 
 ## Relance de la création de la VM (relancée le 2026-12-17 21:16, jusqu'au 18 vers 21:15)
 - Processus indépendant de Claude Code (nohup + caffeinate -i, le Mac ne se met pas en veille) : `retry-apply.sh 288 300`, une tentative toutes les 5 min pendant 24 h, journal dans `retry.log` (non versionné).
+- Taille demandée depuis le 2026-12-17 ~23:58 : 1 OCPU / 6 Go (plus facile à obtenir) ; remonter à 2 / 12 dans `terraform.tfvars` une fois la VM créée si la capacité le permet.
 - À la fin, notification macOS « Oracle VPS » : VM créée (avec l'IP), pas de capacité, ou erreur.
 - Suivre : `tail -f retry.log` ; voir s'il tourne : `pgrep -fl retry-apply` ; l'arrêter : `pkill -f retry-apply.sh`.
 - Une fois la VM créée : `./ansible/deploy.sh` (le vault `ansible/group_vars/vps/vault.yml` est prêt et chiffré).
