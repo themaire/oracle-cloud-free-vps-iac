@@ -67,9 +67,10 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - Procédure complète : `ansible/deploy.sh`. Elle relance la création de la VM, attend que SSH réponde, puis lance le playbook. Le premier passage se fait en `ubuntu`, les suivants en `nico`.
 - Vault : `ansible/group_vars/vps/vault.yml` (exclu de git), à créer depuis `group_vars/vault.yml.example`.
 
-## Relance de la création de la VM (relancée le 2026-12-19 17:11 après passage en Pay As You Go)
-- Processus indépendant de Claude Code (nohup + caffeinate -i, le Mac ne se met pas en veille) : `retry-apply.sh 288 300`, une tentative toutes les 5 min pendant 24 h, journal dans `retry.log` (non versionné).
-- Taille demandée depuis le 2026-12-17 ~23:58 : 1 OCPU / 6 Go (plus facile à obtenir) ; remonter à 2 / 12 dans `terraform.tfvars` une fois la VM créée si la capacité le permet.
-- À la fin, notification macOS « Oracle VPS » : VM créée (avec l'IP), pas de capacité, ou erreur.
-- Suivre : `tail -f retry.log` ; voir s'il tourne : `pgrep -fl retry-apply` ; l'arrêter : `pkill -f retry-apply.sh`.
-- Une fois la VM créée : `./ansible/deploy.sh` (le vault `ansible/group_vars/vps/vault.yml` est prêt et chiffré).
+## État actuel (2026-12-19)
+- VM `vps-free` créée le 2026-12-19 à 17:31 (juste après le passage en Pay As You Go), IP publique : `terraform output -raw public_ip`, **1 OCPU / 6 Go**.
+- Déployée avec `ansible/deploy.sh` : Hermes Agent v1.0.7 installé (arm64 OK), service `hermes-gateway` actif (`hermes gateway run`), Telegram connecté en polling.
+- Compte `ubuntu` verrouillé ; connexion : `ssh nico@$(terraform output -raw public_ip)` (clé `~/.ssh/id_ed25519`).
+- Mot de passe du vault : `vault_pass.txt` à la racine (ignoré par git) → `ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt` depuis `ansible/`.
+- Pièges rencontrés au premier déploiement : `-u ubuntu` ne prime pas sur `ansible_user` de l'inventaire (utiliser `-e ansible_user=ubuntu`) ; `fastfetch` absent d'Ubuntu 24.04 ; shell bash/zsh qui se contredisaient (corrigé, passage à vide = `changed=0`).
+- Le script de relance est terminé ; `retry-apply.sh` reste utile pour recréer la VM.

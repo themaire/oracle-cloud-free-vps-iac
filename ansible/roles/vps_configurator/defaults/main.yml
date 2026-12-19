@@ -70,7 +70,7 @@ vps_packages:
   - nmon
   - curl
   - jq
-  - fastfetch
+  - neofetch # fastfetch n'arrive qu'en Ubuntu 25.04
 
 # === SSH (ssh.yml) ===
 # Connexion uniquement par clé ; root interdit. Port inchangé par défaut :

@@ -24,6 +24,8 @@ terraform.rc
 ansible/group_vars/*/vault.yml
 ansible/group_vars/vault.yml
 .vault_pass*
+vault_pass*
+*vault_pass*.txt
 *.retry
 ansible/.ansible/
 .ansible/

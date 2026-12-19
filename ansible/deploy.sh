@@ -29,7 +29,7 @@ VAULT_ARGS=(--ask-vault-pass)
 if ssh -o BatchMode=yes -o ConnectTimeout=5 -i ~/.ssh/id_ed25519 nico@"$IP" true 2>/dev/null; then
   USER_ARGS=()
 else
-  USER_ARGS=(-u ubuntu)
+  USER_ARGS=(-e ansible_user=ubuntu)  # -e : prioritaire sur ansible_user de l'inventaire (-u ne l'est pas)
 fi
 ansible-playbook play_vps.yml ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${VAULT_ARGS[@]}"
 

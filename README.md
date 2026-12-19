@@ -89,8 +89,9 @@ Le playbook se relance sans risque pour appliquer une modification. Pour mettre 
 - [x] Réseau Oracle Cloud créé par Terraform
 - [x] Budget et alertes de coût en place
 - [x] Rôle et playbook Ansible validés (lint, syntaxe)
-- [ ] VM A1 créée (en attente de capacité Oracle à Paris)
-- [ ] Premier déploiement de Hermes Agent
+- [x] VM A1 créée (1 OCPU / 6 Go, Ubuntu 24.04 arm64)
+- [x] Premier déploiement de Hermes Agent : passerelle Telegram connectée
+- [x] Playbook idempotent vérifié : second passage complet à `changed=0`
 
 ## Licence
 

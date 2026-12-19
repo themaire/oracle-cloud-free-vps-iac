@@ -13,7 +13,7 @@
     password: "{{ admin_user.password | password_hash('sha512', 65534 | random(seed=inventory_hostname ~ admin_user.name) | string) }}"
     groups: "admin"
     append: true
-    shell: /bin/bash
+    # Pas de « shell: » ici : setup_zsh.yml choisit le shell (sinon bash/zsh se contredisent à chaque passage)
   loop: "{{ users_admin }}"
   loop_control:
     loop_var: admin_user
