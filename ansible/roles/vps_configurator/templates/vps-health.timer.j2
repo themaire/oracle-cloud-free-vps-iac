@@ -1,0 +1,10 @@
+# Managed by Ansible (vps_configurator)
+[Unit]
+Description=Collecte de l'état du VPS toutes les {{ vps_health_collect_every }}
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ vps_health_collect_every }}
+
+[Install]
+WantedBy=timers.target

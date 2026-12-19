@@ -17,4 +17,9 @@ rm -f "$WORK/$NAME"   # le zip en clair ne quitte jamais la VM
   --region {{ vps_backup_region }} --namespace {{ vps_backup_namespace }} \
   --bucket-name {{ vps_backup_bucket_name }} --name "{{ inventory_hostname }}/$NAME.age" \
   --file "$WORK/$NAME.age" --no-overwrite --no-multipart >/dev/null
-echo "Sauvegarde envoyée : {{ vps_backup_bucket_name }}/{{ inventory_hostname }}/$NAME.age ($(stat -c %s "$WORK/$NAME.age") octets)"
+SIZE=$(stat -c %s "$WORK/$NAME.age")
+echo "Sauvegarde envoyée : {{ vps_backup_bucket_name }}/{{ inventory_hostname }}/$NAME.age ($SIZE octets)"
+# Dernière réussite, lue par la surveillance (vps-health)
+mkdir -p "$(dirname {{ vps_backup_last_file }})"
+printf '{"epoch": %s, "object": "%s", "bytes": %s}\n' "$(date +%s)" "{{ inventory_hostname }}/$NAME.age" "$SIZE" \
+  > "{{ vps_backup_last_file }}.tmp" && chmod 644 "{{ vps_backup_last_file }}.tmp" && mv "{{ vps_backup_last_file }}.tmp" "{{ vps_backup_last_file }}"

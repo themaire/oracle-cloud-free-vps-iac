@@ -10,3 +10,9 @@ vps_hermes_env: "{{ vault_hermes_env }}"
 # Sauvegarde nocturne vers Object Storage (bucket créé par storage.tf)
 vps_backup_namespace: "{{ lookup('ansible.builtin.pipe', 'terraform -chdir=' ~ inventory_dir ~ '/.. output -raw objectstorage_namespace') }}"
 vps_backup_age_recipient: "age14muv87uud648wtls067s76qzprhs3lljyqq33rx5elvcu5ptkfpsuetajy"
+
+# Ollama : la VM a 12 Go (2 OCPU, limite Always Free). Gemma 4 « e4b » (~4 milliards de
+# paramètres effectifs) en version QAT : quantifié en Q4_0 par Google, ce qui garde une bonne
+# qualité et profite des optimisations ARM de llama.cpp. 6,1 Go en RAM, jamais déchargé.
+vps_ollama_models:
+  - gemma4:e4b-it-qat

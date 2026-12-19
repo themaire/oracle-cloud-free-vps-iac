@@ -46,3 +46,7 @@ oci_config*
 
 # --- Sauvegardes de Hermes (chiffrées, mais elles restent sur le poste) ---
 backups/
+
+# Python
+__pycache__/
+*.pyc

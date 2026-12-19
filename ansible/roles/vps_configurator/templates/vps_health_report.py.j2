@@ -1,0 +1,46 @@
+# Managed by Ansible (vps_configurator). Lancé par la tâche Hermes « vps-health-daily » en mode
+# --no-agent : Hermes ne fait que livrer la sortie sur Telegram. Le texte est rédigé par le
+# modèle LOCAL (Ollama, gratuit, données qui ne quittent pas la VM), appelé directement avec un
+# prompt court : pas d'agent, pas d'API payante. Si Ollama ne répond pas, on envoie un résumé brut.
+import json, time, urllib.request
+from datetime import datetime
+
+STATE = "{{ vps_health_state_file }}"
+OLLAMA = "http://{{ vps_ollama_bind }}/api/chat"
+MODEL = "{{ vps_health_report_model }}"
+PROMPT = {{ vps_health_report_prompt | to_json }}
+
+
+def raw_summary(state):
+    """Résumé sans modèle : toujours exact, utilisé si Ollama est absent ou en échec."""
+    p, d, m, b, f = state["problems"], state["disk"], state["memory"], state["backup"], state["fail2ban"]
+    last = b.get("last_success") or {}
+    when = datetime.fromtimestamp(last["epoch"]).strftime("%d/%m %H:%M") if "epoch" in last else last.get("systemd_exit", "aucune")
+    lines = [("❌ " + str(len(p)) + " problème(s)") if p else "✅ VPS : tout va bien"]
+    lines += [f"• {x}" for x in p]
+    lines += [f"💾 Disque : {d['used_pct']} % ({d['used_gb']}/{d['total_gb']} Go)",
+              f"🧠 RAM dispo : {m['available_pct']} %, swap : {m['swap_used_pct']} %",
+              f"📦 Sauvegarde : {when}",
+              f"🛡️ fail2ban : {f.get('currently_banned')} IP bannie(s), {f.get('ssh_failed_attempts_24h')} tentatives SSH / 24 h"]
+    lines += [f"ℹ️ {x}" for x in state.get("notes", [])]
+    return "\n".join(lines)
+
+
+try:
+    with open(STATE) as fh:
+        state = json.load(fh)
+except (OSError, ValueError) as exc:
+    print(f"❌ Rapport VPS impossible : {STATE} illisible ({exc.__class__.__name__}). La collecte vps-health ne tourne plus ?")
+    raise SystemExit(0)
+state["data_age_minutes"] = round((time.time() - datetime.fromisoformat(state["collected_at"]).timestamp()) / 60)
+
+text = None
+if MODEL:
+    try:
+        body = {"model": MODEL, "stream": False, "options": {"temperature": 0.2},
+                "messages": [{"role": "user", "content": PROMPT + "\n\nDonnées (JSON) :\n" + json.dumps(state, ensure_ascii=False)}]}
+        req = urllib.request.Request(OLLAMA, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        text = json.load(urllib.request.urlopen(req, timeout={{ vps_health_report_timeout }}))["message"]["content"].strip()
+    except Exception as exc:  # Ollama arrêté, délai dépassé...
+        text = f"(modèle local indisponible : {exc.__class__.__name__}, résumé brut)\n" + raw_summary(state)
+print(text or raw_summary(state))

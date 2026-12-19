@@ -14,3 +14,5 @@ all:
           docker: true
           hermes_agent: true
           hermes_backup_nightly: true
+          vps_health_enabled: true   # surveillance + rapport de santé sur Telegram
+          vps_ollama_enabled: true   # Ollama local (127.0.0.1), fournisseur secondaire de Hermes

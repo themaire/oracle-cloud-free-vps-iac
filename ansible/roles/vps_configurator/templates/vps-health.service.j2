@@ -1,0 +1,8 @@
+# Managed by Ansible (vps_configurator)
+[Unit]
+Description=Collecte de l'état du VPS (sans modèle de langage)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vps-health-collect
+Nice=10

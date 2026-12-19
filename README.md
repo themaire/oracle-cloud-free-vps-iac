@@ -2,7 +2,7 @@
 
 [![lint](../../actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml)
 
-Ce projet crée un VPS ARM **gratuit** sur Oracle Cloud avec **Terraform**. Il le configure ensuite avec **Ansible** et y déploie un agent IA, [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), qu'on pilote depuis Telegram.
+Ce projet crée un VPS ARM **gratuit** sur Oracle Cloud avec **Terraform**. Il le configure ensuite avec **Ansible** et y déploie un agent IA, [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), qu'on pilote depuis Telegram. Un modèle de langage **local** (Ollama, Gemma 4) tourne à côté, sur le processeur ARM, pour les tâches de fond qui ne doivent rien coûter.
 
 Une seule commande va du compte cloud vide à l'agent en service. Elle reste dans les limites gratuites d'Oracle et peut être relancée sans risque.
 
@@ -13,7 +13,7 @@ flowchart LR
     subgraph oci["Oracle Cloud · eu-paris-1 (Always Free)"]
         subgraph vcn["VCN 10.0.0.0/16"]
             subgraph sn["Sous-réseau public 10.0.1.0/24 · security list : SSH seul"]
-                vm["VM.Standard.A1.Flex<br/>Ampere ARM · Ubuntu 24.04<br/>Hermes Agent"]
+                vm["VM.Standard.A1.Flex · 2 OCPU / 12 Go<br/>Ampere ARM · Ubuntu 24.04<br/>Hermes Agent<br/>Ollama (127.0.0.1 seulement)"]
             end
         end
         igw["Internet Gateway"]
@@ -22,12 +22,12 @@ flowchart LR
     end
     vm --- igw
     vm -- "API LLM (sortant)" --> llm["OpenRouter"]
-    vm -- "long polling (sortant)" --> tg["Telegram"]
+    vm -- "long polling (sortant)<br/>rapport de santé, alertes" --> tg["Telegram"]
     vm -- "chaque nuit 3 h · chiffré age<br/>instance principal : créer/lire seulement" --> bucket
     bucket -. "restauration<br/>(déchiffrée sur le poste)" .-> dev
 ```
 
-Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle. Seul SSH entre sur la VM. Chaque nuit, la VM dépose une sauvegarde chiffrée de l'agent dans un bucket qu'elle ne peut ni relire en clair, ni vider.
+Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle, et Ollama n'écoute que sur `127.0.0.1`. Seul SSH entre sur la VM. Chaque nuit, la VM dépose une sauvegarde chiffrée de l'agent dans un bucket qu'elle ne peut ni relire en clair, ni vider.
 
 ## Ce que montre le projet
 
@@ -40,6 +40,8 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 | **Gestion de configuration** | Rôle Ansible `vps_configurator` organisé en catégories de tâches activables (`mandatory` / `optional` / `experimental`). Il vient de mon rôle [raspberry_pi_configurator](https://github.com/themaire/ansible-role-raspberry_pi_configurator), adapté à un serveur cloud. |
 | **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
 | **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
+| **Supervision** | Collecte de l'état de la VM sans IA (script Python lancé par une minuterie systemd toutes les 10 min) : disque, mémoire, swap/zswap, services, sauvegarde de la nuit, fail2ban, mises à jour, redémarrage en attente. Alerte Telegram **seulement quand la liste des problèmes change** (aucun appel de modèle), puis rapport quotidien rédigé par le modèle local : 0 € d'API. Elle a trouvé dès son premier passage une vraie panne : fail2ban ne voyait aucune tentative SSH (nom du service différent sur Ubuntu 24.04), corrigé. |
+| **IA locale sur CPU ARM** | Ollama installé par le rôle, limité à `127.0.0.1` (vérifié par une assertion et par `ss` au déploiement). Gemma 4 *e4b* QAT (Q4_0, profite des optimisations ARM de llama.cpp), gardé en RAM et préchargé au démarrage, flash attention, cache de contexte en q8_0, priorité basse (`Nice`) pour ne pas gêner l'agent. Branché sur Hermes comme fournisseur secondaire. |
 | **Sauvegarde / PRA** | Sauvegarde **nocturne automatique** (minuterie systemd) vers un bucket Object Storage Always Free, chiffrée avec **age** vers une clé publique : la VM ne peut ni relire, ni supprimer, ni écraser ses sauvegardes (*instance principal* + politique IAM au moindre privilège, testées). Suppression après 30 jours par règle de cycle de vie. Sauvegarde manuelle chiffrée (ansible-vault) sur le poste, restauration depuis le poste ou le bucket vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
 | **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
 
@@ -56,6 +58,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 │   ├── play_vps.yml · backup_hermes.yml · restore_hermes.yml
 │   ├── inventory.yml · ansible.cfg · requirements.yml
 │   ├── group_vars/vps/vps.yml      # (+ vault.yml chiffré, non versionné)
+│   ├── roles/vps_configurator/tasks/vps_health.yml · ollama.yml   # supervision, IA locale
 │   ├── group_vars/vault.yml.example
 │   └── roles/vps_configurator/     # defaults, tasks, handlers, templates, files
 └── .github/workflows/lint.yml
@@ -104,24 +107,32 @@ terraform destroy                 # VM + réseau supprimés ; bucket, sauvegarde
 RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoire
 ```
 
+**Supervision et IA locale** (activées dans `inventory.yml` par `vps_health_enabled` et `vps_ollama_enabled`) :
+- `/var/lib/vps-health/state.json` : l'état collecté toutes les 10 min (`systemctl list-timers vps-health.timer`) ;
+- tâches planifiées de Hermes : `sudo -iu hermes hermes cron list` (`vps-health-daily` à 8 h, `vps-health-alert` toutes les 10 min, toutes deux en mode `--no-agent`) ;
+- modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`. Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
+
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
 
 ## Bon à savoir sur l'offre Always Free
 
 - **Les limites d'un compte peuvent être plus basses que celles annoncées.** Oracle annonce 4 cœurs et 24 Go de RAM sur Ampere A1, mais certains comptes sont limités plus bas. Sur celui-ci : 2 cœurs et 12 Go. Dépasser sa limite donne l'erreur `400-LimitExceeded`.
 - **Les machines A1 sont souvent en rupture de stock.** Oracle répond alors `500-InternalError, Out of host capacity` : c'est temporaire, il suffit de relancer plus tard.
-- **Oracle peut récupérer une VM gratuite inactive.** Il le fait quand le processeur, le réseau et la mémoire restent très peu utilisés pendant 7 jours.
+- **Oracle peut récupérer une VM gratuite inactive.** Il le fait quand le processeur, le réseau et la mémoire restent très peu utilisés pendant 7 jours (sur un compte gratuit ; plus le cas après un passage en *Pay As You Go*).
+- **Agrandir une VM *flex* se fait sur place** : `ocpus` et `memory_gb` modifiés, `terraform apply` redémarre la VM en 2 minutes sans la recréer (disque et données conservés).
 
 ## Statut
 
 - [x] Réseau Oracle Cloud créé par Terraform
 - [x] Budget et alertes de coût en place
 - [x] Rôle et playbook Ansible validés (lint, syntaxe)
-- [x] VM A1 créée (1 OCPU / 6 Go, Ubuntu 24.04 arm64)
+- [x] VM A1 créée (1 OCPU / 6 Go, Ubuntu 24.04 arm64), puis agrandie à 2 OCPU / 12 Go (limite Always Free du compte)
 - [x] Premier déploiement de Hermes Agent : passerelle Telegram connectée
 - [x] Playbook idempotent vérifié : second passage complet à `changed=0`
 - [x] Sauvegarde / restauration de Hermes testées
 - [x] Sauvegarde automatique nocturne vers Object Storage (Always Free), restauration testée
+- [x] Supervision et rapport de santé quotidien sur Telegram, alertes sans appel de modèle
+- [x] Ollama local (Gemma 4 e4b) : rapport quotidien rédigé sur la VM, 0 € d'API
 
 ## Licence
 

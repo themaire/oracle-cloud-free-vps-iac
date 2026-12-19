@@ -1,0 +1,166 @@
+---
+# Ollama : modèles de langage locaux, sur CPU ARM, pour les tâches simples ou privées.
+# - n'écoute QUE sur 127.0.0.1 (vérifié), aucun port public, rien à changer côté Terraform ;
+# - petits modèles Q4 (1 à 3 milliards de paramètres avec 6 Go de RAM) ;
+# - un seul modèle chargé à la fois, déchargé après {{ vps_ollama_keep_alive }} d'inactivité ;
+# - branché sur Hermes comme fournisseur secondaire (fournisseur nommé + tâches annexes).
+
+- name: Refuse any non-local listen address
+  ansible.builtin.assert:
+    that: vps_ollama_bind is match('^127\\.0\\.0\\.1:[0-9]+$')
+    fail_msg: "vps_ollama_bind doit rester sur 127.0.0.1 (trouvé : {{ vps_ollama_bind }}) : Ollama n'a aucune authentification."
+    quiet: true
+
+- name: Install zstd (needed by the Ollama installer)
+  ansible.builtin.apt:
+    name: zstd
+    state: present
+
+- name: Download the Ollama installer
+  ansible.builtin.get_url:
+    url: "{{ vps_ollama_install_url }}"
+    dest: /usr/local/lib/ollama-install.sh
+    mode: '0750'
+
+- name: Install Ollama (binary, ollama user and systemd service)
+  ansible.builtin.command:
+    cmd: sh /usr/local/lib/ollama-install.sh
+    creates: /usr/local/bin/ollama
+  environment:
+    OLLAMA_VERSION: "{{ vps_ollama_version }}"
+
+- name: Create the Ollama service drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/ollama.service.d
+    state: directory
+    mode: '0755'
+
+- name: Install the model preload script
+  ansible.builtin.copy:
+    dest: /usr/local/lib/ollama-preload
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (vps_configurator) : charge le modèle dès le démarrage d'Ollama.
+      for i in $(seq 60); do curl -sf http://{{ vps_ollama_bind }}/api/version >/dev/null && break; sleep 1; done
+      exec curl -sf http://{{ vps_ollama_bind }}/api/generate \
+        -d '{"model": "{{ vps_ollama_models | first | default('') }}", "keep_alive": {{ vps_ollama_keep_alive }}}' >/dev/null
+    mode: '0755'
+  register: vps_ollama_preload_script
+
+- name: Configure the Ollama service (local only, low memory)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ollama.service.d/override.conf
+    content: |
+      # Managed by Ansible (vps_configurator, ollama.yml)
+      [Service]
+      Environment="OLLAMA_HOST={{ vps_ollama_bind }}"
+      Environment="OLLAMA_KEEP_ALIVE={{ vps_ollama_keep_alive }}"
+      Environment="OLLAMA_MAX_LOADED_MODELS={{ vps_ollama_max_loaded_models }}"
+      Environment="OLLAMA_NUM_PARALLEL={{ vps_ollama_num_parallel }}"
+      Environment="OLLAMA_CONTEXT_LENGTH={{ vps_ollama_context_length }}"
+      Environment="OLLAMA_FLASH_ATTENTION={{ '1' if vps_ollama_flash_attention | bool else '0' }}"
+      Environment="OLLAMA_KV_CACHE_TYPE={{ vps_ollama_kv_cache_type }}"
+      Nice={{ vps_ollama_nice }}
+      {% if vps_ollama_preload | bool and vps_ollama_models | length > 0 %}
+      # Préchargement : modèle en RAM avant la première requête (« - » : un échec ne bloque pas)
+      ExecStartPost=-/usr/local/lib/ollama-preload
+      {% endif %}
+    mode: '0644'
+  register: vps_ollama_override
+
+- name: Start Ollama with this configuration
+  ansible.builtin.systemd:
+    name: ollama
+    enabled: true
+    state: "{{ 'restarted' if (vps_ollama_override is changed or vps_ollama_preload_script is changed) else 'started' }}"
+    daemon_reload: "{{ vps_ollama_override is changed }}"
+
+- name: Wait for the Ollama API
+  ansible.builtin.uri:
+    url: "http://{{ vps_ollama_bind }}/api/version"
+  register: vps_ollama_api
+  retries: 10
+  delay: 3
+  until: vps_ollama_api.status == 200
+
+- name: Check that Ollama is not reachable from outside localhost
+  ansible.builtin.command:
+    cmd: ss -Hltn sport = :{{ vps_ollama_bind.split(':') | last }}
+  register: vps_ollama_listen
+  changed_when: false
+  failed_when: >-
+    vps_ollama_listen.stdout | length == 0 or
+    (vps_ollama_listen.stdout_lines | reject('search', '127\\.0\\.0\\.1:') | list | length) > 0
+
+- name: List installed models
+  ansible.builtin.command:
+    cmd: ollama list
+  environment:
+    OLLAMA_HOST: "{{ vps_ollama_bind }}"
+  register: vps_ollama_list
+  changed_when: false
+
+- name: Download the models (may take a few minutes)
+  ansible.builtin.command:
+    cmd: "ollama pull {{ item }}"
+  environment:
+    OLLAMA_HOST: "{{ vps_ollama_bind }}"
+  loop: "{{ vps_ollama_models }}"
+  when: (item if ':' in item else item ~ ':latest') not in vps_ollama_list.stdout
+  register: vps_ollama_pull
+  changed_when: true
+
+- name: Load the first model now (after a download, the start-up preload found nothing)  # noqa: no-handler
+  ansible.builtin.command:
+    cmd: /usr/local/lib/ollama-preload
+  when: vps_ollama_preload | bool and vps_ollama_pull is changed
+  changed_when: true
+
+- name: Show Ollama version and models
+  ansible.builtin.debug:
+    msg: "Ollama {{ vps_ollama_api.json.version }} sur {{ vps_ollama_bind }}, modèles : {{ vps_ollama_models | join(', ') }}"
+
+# --- Branchement sur Hermes : fournisseur nommé (API compatible OpenAI) et tâches annexes
+- name: Build the Hermes settings for Ollama
+  ansible.builtin.set_fact:
+    vps_ollama_hermes_settings: >-
+      {{ {
+           'providers.' ~ vps_ollama_hermes_provider_name ~ '.base_url': 'http://' ~ vps_ollama_bind ~ '/v1',
+           'providers.' ~ vps_ollama_hermes_provider_name ~ '.model': vps_ollama_hermes_model,
+           'providers.' ~ vps_ollama_hermes_provider_name ~ '.request_timeout_seconds': 300
+         } | combine(dict(
+           vps_ollama_hermes_auxiliary_tasks | map('regex_replace', '^', 'auxiliary.') | map('regex_replace', '$', '.provider')
+           | zip_longest([], fillvalue=vps_ollama_hermes_provider_name)))
+           | combine(dict(
+           vps_ollama_hermes_auxiliary_tasks | map('regex_replace', '^', 'auxiliary.') | map('regex_replace', '$', '.model')
+           | zip_longest([], fillvalue=vps_ollama_hermes_model))) }}
+  when: vps_ollama_hermes_provider | bool and (hermes_agent | default(false) | bool)
+
+- name: Read the current Hermes settings
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config get --json {{ item.key }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  loop: "{{ vps_ollama_hermes_settings | dict2items }}"
+  register: vps_ollama_hermes_current
+  changed_when: false
+  failed_when: false
+  when: vps_ollama_hermes_settings is defined
+
+- name: Apply the Hermes settings that differ
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config set {{ item.item.key }} {{ item.item.value | string | quote }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  loop: "{{ vps_ollama_hermes_current.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - vps_ollama_hermes_settings is defined
+    - item.rc != 0 or (item.stdout | from_json) | string != item.item.value | string  # rc 1 = clé absente
+  changed_when: true
+  notify: Restart hermes gateway

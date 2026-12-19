@@ -15,6 +15,9 @@
       [sshd]
       enabled = true
       backend = systemd
+      # Ubuntu 24.04 : le service s'appelle ssh.service, pas sshd.service (filtre par défaut
+      # de fail2ban 1.0.2) : sans cette ligne, la prison ne voit AUCUNE tentative.
+      journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd
       port = {{ vps_ssh_port | default('ssh') }}
       bantime = {{ vps_fail2ban_bantime }}
       maxretry = {{ vps_fail2ban_maxretry }}

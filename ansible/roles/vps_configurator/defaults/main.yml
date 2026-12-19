@@ -46,6 +46,12 @@ vps_tasks:
       - name: hermes_backup_nightly.yml
         # Sauvegarde nocturne vers Object Storage : `hermes_backup_nightly: true` dans l'inventaire
         active: "{{ (hermes_agent | default(false) | bool) and (hermes_backup_nightly | default(false) | bool) }}"
+      - name: ollama.yml
+        # Ollama local (127.0.0.1 seulement) : `vps_ollama_enabled: true` dans l'inventaire
+        active: "{{ vps_ollama_enabled | default(false) | bool }}"
+      - name: vps_health.yml
+        # Surveillance + rapport Telegram par Hermes : `vps_health_enabled: true` dans l'inventaire
+        active: "{{ (hermes_agent | default(false) | bool) and (vps_health_enabled | default(false) | bool) }}"
   experimental:
     active: "{{ do_experimental | default(false) }}"
     tasks: []
@@ -143,5 +149,73 @@ vps_backup_age_recipient: ""
 vps_backup_age_identity_file: "~/.config/age/hermes-backups.key" # clé privée, sur le poste de contrôle
 vps_backup_nightly_time: "03:00"
 vps_backup_oci_cli_venv: /opt/oci-cli
+# Dernière sauvegarde réussie (écrit par le script nocturne, lu par la surveillance)
+vps_backup_last_file: /var/lib/hermes-backup/last.json
 # Restauration : 'local' (dossier backups/ du poste) ou 'bucket' (dernière sauvegarde nocturne)
 vps_hermes_restore_from: local
+
+# === Surveillance et rapport de santé (vps_health.yml) ===
+vps_health_state_file: /var/lib/vps-health/state.json
+vps_health_collect_every: 10min
+# Services qui doivent être « active » (sinon : alerte)
+vps_health_services: >-
+  {{ ['hermes-gateway', 'fail2ban', 'unattended-upgrades']
+     + (['docker'] if (docker | default(false) | bool) else [])
+     + (['ollama'] if (vps_ollama_enabled | default(false) | bool) else []) }}
+# Seuils d'alerte
+vps_health_disk_alert_pct: 85
+vps_health_mem_alert_pct: 10 # mémoire disponible en dessous de ce %
+vps_health_swap_alert_pct: 50
+vps_health_backup_max_age_h: 27 # sauvegarde nocturne + marge
+vps_health_reboot_alert_days: 7 # avant : simple mention dans le rapport quotidien
+# Rapport quotidien (un seul appel au modèle par jour) et alertes (aucun appel au modèle)
+vps_health_timezone: Europe/Paris
+vps_health_daily_schedule: "0 8 * * *"
+vps_health_alert_schedule: "every 10m"
+vps_health_deliver: telegram # canal par défaut (TELEGRAM_HOME_CHANNEL)
+# Rapport quotidien rédigé par le modèle LOCAL (Ollama), appelé directement par le script :
+# 0 appel à l'API payante. Sans Ollama (ou modèle vide) : résumé brut, sans modèle.
+# (Passer par l'agent Hermes est impossible avec un petit modèle : Hermes exige 64K de contexte.)
+vps_health_report_model: "{{ (vps_ollama_models | first) if (vps_ollama_enabled | default(false) | bool) else '' }}"
+vps_health_report_timeout: 900 # secondes : un modèle 4B sur CPU ARM est lent, et c'est sans importance ici
+vps_health_report_prompt: >-
+  Tu es l'administrateur système de ce VPS. Rédige en français un rapport de santé pour
+  Telegram à partir des données JSON ci-dessous. Règles strictes : 8 lignes maximum, texte brut
+  avec des emojis, pas de titres Markdown. Ligne 1 : verdict (✅ tout va bien / ⚠️ à surveiller /
+  ❌ problème) ; « ❌ » seulement si la liste « problems » n'est pas vide, « ⚠️ » si « notes »
+  contient quelque chose. Si « problems » n'est pas vide, détaille chaque problème avec l'action
+  conseillée. Puis une ligne chacun : disque, mémoire, sauvegarde (heure), sécurité (IP bannies
+  par fail2ban, tentatives SSH sur 24 h), mises à jour et redémarrage (« reboot_required »).
+  Recopie les valeurs telles quelles, n'invente rien, ne calcule rien, ne te contredis pas.
+vps_health_cron_jobs:
+  - name: vps-health-daily
+    schedule: "{{ vps_health_daily_schedule }}"
+    args: [--script, vps_health_report.py, --no-agent, --deliver, "{{ vps_health_deliver }}",
+           --timezone, "{{ vps_health_timezone }}", --no-wrap-response]
+  - name: vps-health-alert
+    schedule: "{{ vps_health_alert_schedule }}"
+    args: [--script, vps_health_alert.py, --no-agent, --deliver, "{{ vps_health_deliver }}",
+           --no-wrap-response]
+
+# === Ollama local (ollama.yml) ===
+# Petits modèles quantifiés Q4 sur CPU ARM : 1 à 3 milliards de paramètres avec 6 Go de RAM.
+vps_ollama_bind: "127.0.0.1:11434" # JAMAIS d'adresse publique : vérifié par une assertion
+vps_ollama_install_url: "https://ollama.com/install.sh"
+vps_ollama_version: "" # vide = dernière version
+vps_ollama_models:
+  - qwen2.5:1.5b # ~1 Go, polyvalent (résumés, classement), bon en français
+vps_ollama_keep_alive: "-1" # -1 = modèle jamais déchargé (pas de rechargement à chaque requête)
+vps_ollama_preload: true # charge le premier modèle dès le démarrage du service
+vps_ollama_max_loaded_models: 1 # un seul modèle en RAM à la fois
+vps_ollama_num_parallel: 1 # une requête à la fois : pas de cache de contexte dupliqué
+vps_ollama_context_length: 8192 # suffit pour un prompt court (rapport de santé, résumé)
+vps_ollama_flash_attention: true # attention économe en mémoire (requis pour le cache q8_0)
+vps_ollama_kv_cache_type: q8_0 # cache de contexte 2 fois plus petit qu'en f16
+vps_ollama_nice: 10 # Ollama passe après Hermes et SSH
+# Branchement sur Hermes : fournisseur nommé + tâches annexes confiées au modèle local
+vps_ollama_hermes_provider: true
+vps_ollama_hermes_provider_name: ollama-local
+vps_ollama_hermes_model: "{{ vps_ollama_models | first }}"
+# Tâches annexes de Hermes envoyées à Ollama (gratuites et privées) ; [] = aucune
+vps_ollama_hermes_auxiliary_tasks:
+  - title_generation

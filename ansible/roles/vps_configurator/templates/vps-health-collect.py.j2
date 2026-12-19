@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# Managed by Ansible (vps_configurator, vps_health.yml)
+# Collecte l'état du VPS, SANS modèle de langage, et l'écrit dans {{ vps_health_state_file }}.
+# Lancé en root par la minuterie systemd vps-health.timer. Ne contient aucun secret :
+# le fichier est lisible par le compte hermes, qui en fait le rapport.
+import json, os, re, shutil, subprocess, time
+from datetime import datetime, timezone
+
+SERVICES = {{ vps_health_services | to_json }}
+THRESHOLDS = {
+    "disk_pct": {{ vps_health_disk_alert_pct }},
+    "mem_available_pct": {{ vps_health_mem_alert_pct }},
+    "swap_used_pct": {{ vps_health_swap_alert_pct }},
+    "backup_max_age_h": {{ vps_health_backup_max_age_h }},
+    "reboot_pending_days": {{ vps_health_reboot_alert_days }},
+}
+
+
+def run(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except Exception as exc:  # outil absent, délai dépassé...
+        return 1, "", str(exc)
+
+
+def meminfo():
+    data = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            key, value = line.split(":", 1)
+            data[key] = int(value.split()[0])  # en kB
+    return data
+
+
+now = time.time()
+state = {"collected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         "hostname": os.uname().nodename, "problems": [], "notes": []}
+problems, notes = state["problems"], state["notes"]
+
+# --- Système
+with open("/proc/uptime") as f:
+    state["uptime_h"] = round(float(f.read().split()[0]) / 3600, 1)
+load1, load5, load15 = os.getloadavg()
+state["load"] = {"1m": round(load1, 2), "5m": round(load5, 2), "15m": round(load15, 2), "cpus": os.cpu_count()}
+
+# --- Disque
+du = shutil.disk_usage("/")
+disk_pct = round(du.used * 100 / du.total, 1)
+state["disk"] = {"used_gb": round(du.used / 1e9, 1), "total_gb": round(du.total / 1e9, 1), "used_pct": disk_pct}
+if disk_pct >= THRESHOLDS["disk_pct"]:
+    problems.append(f"Disque / plein à {disk_pct} % (seuil {THRESHOLDS['disk_pct']} %)")
+
+# --- Mémoire, swap, zswap
+m = meminfo()
+mem_avail_pct = round(m["MemAvailable"] * 100 / m["MemTotal"], 1)
+swap_used = m["SwapTotal"] - m["SwapFree"]
+swap_pct = round(swap_used * 100 / m["SwapTotal"], 1) if m["SwapTotal"] else 0.0
+state["memory"] = {
+    "total_mb": m["MemTotal"] // 1024, "available_mb": m["MemAvailable"] // 1024, "available_pct": mem_avail_pct,
+    "swap_used_mb": swap_used // 1024, "swap_used_pct": swap_pct,
+    "zswap_pool_mb": m.get("Zswap", 0) // 1024, "zswap_stored_mb": m.get("Zswapped", 0) // 1024,
+}
+if mem_avail_pct < THRESHOLDS["mem_available_pct"]:
+    problems.append(f"Mémoire disponible basse : {mem_avail_pct} %")
+if swap_pct > THRESHOLDS["swap_used_pct"]:
+    problems.append(f"Swap utilisé à {swap_pct} %")
+
+# --- Services
+state["services"] = {}
+for svc in SERVICES:
+    _, out, _ = run(["systemctl", "is-active", svc])
+    state["services"][svc] = out or "unknown"
+    if out != "active":
+        problems.append(f"Service {svc} : {out or 'inconnu'}")
+
+# --- Sauvegarde nocturne (hermes-backup.service, écrit {{ vps_backup_last_file }} quand elle réussit)
+backup = {"timer": run(["systemctl", "is-active", "hermes-backup.timer"])[1]}
+_, out, _ = run(["systemctl", "show", "hermes-backup.service", "-P", "Result"])
+backup["last_result"] = out
+_, out, _ = run(["systemctl", "show", "hermes-backup.timer", "-P", "NextElapseUSecRealtime"])
+backup["next_run"] = out
+try:
+    with open("{{ vps_backup_last_file }}") as f:
+        last = json.load(f)
+    backup["last_success"] = last
+    age_h = round((now - last["epoch"]) / 3600, 1)
+    backup["last_success_age_h"] = age_h
+    if age_h > THRESHOLDS["backup_max_age_h"]:
+        problems.append(f"Dernière sauvegarde réussie il y a {age_h} h")
+except (OSError, ValueError, KeyError):
+    backup["last_success"] = None
+    _, started, _ = run(["systemctl", "show", "hermes-backup.service", "-P", "ExecMainStartTimestampMonotonic"])
+    _, ended, _ = run(["systemctl", "show", "hermes-backup.service", "-P", "ExecMainExitTimestamp"])
+    if started in ("", "0"):   # VM neuve : la première sauvegarde n'a pas encore eu lieu
+        notes.append("Pas encore de sauvegarde nocturne (première prévue cette nuit)")
+    elif backup["last_result"] == "success":  # réussie avant que last.json n'existe : heure selon systemd
+        backup["last_success"] = {"systemd_exit": ended}
+        notes.append(f"Dernière sauvegarde réussie (selon systemd) : {ended}")
+    else:
+        problems.append("Aucune sauvegarde réussie enregistrée")
+if backup["timer"] != "active":
+    problems.append(f"Minuterie de sauvegarde : {backup['timer']}")
+if backup["last_result"] not in ("success", ""):
+    problems.append(f"Dernière sauvegarde en échec : {backup['last_result']}")
+state["backup"] = backup
+
+# --- fail2ban et tentatives SSH
+f2b = {}
+rc, out, _ = run(["fail2ban-client", "status", "sshd"])
+if rc == 0:
+    for key, label in (("currently_banned", "Currently banned"), ("total_banned", "Total banned"),
+                       ("currently_failed", "Currently failed"), ("total_failed", "Total failed")):
+        mt = re.search(label + r":\s*(\d+)", out)
+        f2b[key] = int(mt.group(1)) if mt else None
+_, out, _ = run(["journalctl", "-u", "ssh", "--since", "-24h", "--no-pager", "-o", "cat"])
+f2b["ssh_failed_attempts_24h"] = len(re.findall(r"Invalid user|Failed password|Connection closed by (?:authenticating|invalid) user", out))
+state["fail2ban"] = f2b
+
+# --- Mises à jour et redémarrage
+rc, _, err = run(["/usr/lib/update-notifier/apt-check"], timeout=120)
+if rc == 0 and ";" in err:
+    upd, sec = err.split(";")[:2]
+    state["updates"] = {"pending": int(upd), "security": int(sec)}
+reboot = os.path.exists("/var/run/reboot-required")
+state["reboot_required"] = reboot
+if reboot:
+    days = round((now - os.path.getmtime("/var/run/reboot-required")) / 86400, 1)
+    pkgs = []
+    if os.path.exists("/var/run/reboot-required.pkgs"):
+        with open("/var/run/reboot-required.pkgs") as f:
+            pkgs = sorted(set(f.read().split()))
+    state["reboot_required_since_days"], state["reboot_required_pkgs"] = days, pkgs
+    (problems if days >= THRESHOLDS["reboot_pending_days"] else notes).append(
+        f"Redémarrage nécessaire depuis {days} j ({', '.join(pkgs) or 'mise à jour'})")
+
+tmp = "{{ vps_health_state_file }}.tmp"
+with open(tmp, "w") as f:
+    json.dump(state, f, ensure_ascii=False, indent=2)
+os.chmod(tmp, 0o644)
+os.replace(tmp, "{{ vps_health_state_file }}")  # écriture atomique : jamais de fichier à moitié écrit

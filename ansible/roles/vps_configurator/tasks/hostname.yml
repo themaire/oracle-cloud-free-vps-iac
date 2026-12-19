@@ -13,5 +13,7 @@
   ansible.builtin.lineinfile:
     path: /etc/hosts
     regexp: '^127\.0\.1\.1\s+'
-    line: "127.0.1.1 {{ inventory_hostname }}"
+    # Même format que cloud-init (manage_etc_hosts: localhost sur les images Oracle), qui
+    # réécrit cette ligne à chaque démarrage : sinon les deux se contredisent (doublon).
+    line: "127.0.1.1\t{{ inventory_hostname }}"
     state: present

@@ -25,7 +25,7 @@ Nico ne veut rien payer pour le moment : le compte sert à se faire la main, tou
 - `network.tf` : VCN 10.0.0.0/16, sous-réseau public 10.0.1.0/24, Internet Gateway, security list (SSH 22 + ICMP 3/4 seulement).
 - `compute.tf` : VM `vps-free`, `VM.Standard.A1.Flex`, Ubuntu 24.04 aarch64, clé SSH `~/.ssh/id_ed25519.pub`, utilisateur `ubuntu`.
 - **Deux couches Terraform à états séparés (depuis le 2026-12-19)** : racine = jetable (réseau, VM, dynamic group + politique d'accès au bucket) ; `persistent/` = durable (bucket `hermes-backups` avec `prevent_destroy`, règle de cycle de vie et sa politique de service, budget). `terraform destroy` à la racine ne touche jamais aux sauvegardes ni au budget. Migration faite par blocs `import`/`removed` (retirés ensuite), aucune ressource recréée. `persistent/terraform.tfvars` : compartment_id + budget_alert_email.
-- `persistent/budget.tf` : budget `always-free-safety-net` de 1 €/mois sur la tenancy, alertes ACTUAL ≥ 1 % et FORECAST ≥ 100 % vers `budget_alert_email` (dans `terraform.tfvars`, non versionné). Créé le 2026-12-19.
+- `persistent/budget.tf` : budget `always-free-safety-net` de 1 €/mois sur la tenancy, alertes ACTUAL ≥ 1 % et FORECAST ≥ 100 % vers `budget_alert_email` (dans `persistent/terraform.tfvars`, non versionné). Créé le 2026-12-19.
 - Ne jamais passer `ocpus` / `memory_gb` au-delà des limites ci-dessus sans vérifier d'abord la limite du compte.
 
 ## Usage prévu de la VM
@@ -69,7 +69,7 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - Vault : `ansible/group_vars/vps/vault.yml` (exclu de git), à créer depuis `group_vars/vault.yml.example`.
 
 ## État actuel (2026-12-19)
-- VM `vps-free` créée le 2026-12-19 à 17:31 (juste après le passage en Pay As You Go), IP publique : `terraform output -raw public_ip`, **1 OCPU / 6 Go**.
+- VM `vps-free` créée le 2026-12-19 à 17:31 (juste après le passage en Pay As You Go) en 1 OCPU / 6 Go, **agrandie à 2 OCPU / 12 Go le 2026-12-19 à 20:41** (modification sur place, redémarrage de 2 min). C'est la limite Always Free du compte : ne plus agrandir. IP publique : `terraform output -raw public_ip`.
 - Déployée avec `ansible/deploy.sh` : Hermes Agent v1.0.7 installé (arm64 OK), service `hermes-gateway` actif (`hermes gateway run`), Telegram connecté en polling.
 - Compte `ubuntu` verrouillé ; connexion : `ssh nico@$(terraform output -raw public_ip)` (clé `~/.ssh/id_ed25519`).
 - Mot de passe du vault : `vault_pass.txt` à la racine (ignoré par git) → `ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt` depuis `ansible/`.
@@ -80,3 +80,9 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - Chiffrement age : clé privée `~/.config/age/hermes-backups.key` sur le Mac (à garder aussi dans un gestionnaire de mots de passe : sans elle, les sauvegardes du bucket sont illisibles) ; clé publique dans `group_vars/vps/vps.yml`. Clé X25519 classique car l'`age` d'Ubuntu 24.04 (1.1.1) ne gère pas les clés post-quantiques.
 - Restauration depuis le bucket : `-e vps_hermes_restore_from=bucket` (téléchargée par la VM, déchiffrée sur le Mac).
 - Le script de relance est terminé ; `retry-apply.sh` reste utile pour recréer la VM.
+- Supervision (`tasks/vps_health.yml`, en service depuis le 2026-12-19) : collecte root sans modèle toutes les 10 min → `/var/lib/vps-health/state.json` ; tâches Hermes `vps-health-alert` (toutes les 10 min, `--no-agent`, écrit seulement quand la liste des problèmes change) et `vps-health-daily` (8 h, `--no-agent`, le script appelle Ollama directement ; résumé brut si Ollama échoue). Les tâches planifiées de Hermes sont synchronisées par `ansible_cron_sync.py` (ne touche pas aux tâches créées à la main).
+- **Piège coût** : une tâche `hermes cron` avec agent et sans `--model` utilise le modèle par défaut de `config.yaml` (`anthropic/claude-sonnet-5.5`, payant), pas le modèle `:free` choisi dans Telegram. Le plafond OpenRouter a bloqué (HTTP 402). Toujours passer `--model` ou `--no-agent`.
+- Hermes refuse tout modèle d'agent sous 64 000 tokens de contexte : le modèle local ne peut pas remplacer le modèle de conversation (appel direct ou tâches annexes seulement ; `auxiliary.title_generation` est branché sur `ollama-local`).
+- Ollama (`tasks/ollama.yml`) : 127.0.0.1:11434 uniquement (assertion + contrôle `ss`), modèle `gemma4:e4b-it-qat` (6,1 Go, dans `group_vars/vps/vps.yml`), `KEEP_ALIVE=-1` + préchargement au démarrage, flash attention, cache KV q8_0, `Nice=10`. Rapport quotidien : ~3 min 30, 8 lignes justes (`qwen2.5:1.5b` testé avant : trop mauvais, il inventait des valeurs). RAM avec Gemma chargé : ~4,3 Go encore disponibles.
+- fail2ban : sur Ubuntu 24.04 le service est `ssh.service` ; le filtre par défaut (`sshd.service`) ne voyait AUCUNE tentative avant la correction du 2026-12-19 (`journalmatch` dans `jail.d/sshd.local`). Un robot a tenté 77 fois `root` dans les 3 premières heures.
+- `/etc/hosts` : cloud-init (`manage_etc_hosts: localhost`) réécrit la ligne `127.0.1.1` à chaque démarrage ; la tâche du rôle utilise le même format (tabulation) pour éviter le doublon. Après le redémarrage du 2026-12-19, `/etc/default/locale` a aussi été repassé en `changed` : cause pas encore trouvée (cloud-init `locale` n'a pas tourné), à surveiller au prochain redémarrage.

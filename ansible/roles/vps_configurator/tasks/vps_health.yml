@@ -1,0 +1,91 @@
+---
+# Surveillance du VPS et rapport de santé sur Telegram.
+# 1. Collecte SANS modèle : script root lancé par une minuterie systemd, état écrit en JSON
+#    (lisible par hermes, sans secret).
+# 2. Hermes lit ce JSON :
+#    - chaque jour, un script fait rédiger le résumé par le modèle LOCAL (Ollama) ; Hermes livre ;
+#    - toutes les 10 min, un script --no-agent (AUCUN appel au modèle) n'écrit que si la liste
+#      des problèmes change : alerte immédiate, puis message « résolu ».
+
+- name: Create the health state folder
+  ansible.builtin.file:
+    path: "{{ vps_health_state_file | dirname }}"
+    state: directory
+    mode: '0755'
+
+- name: Install the collector
+  ansible.builtin.template:
+    src: vps-health-collect.py.j2
+    dest: /usr/local/sbin/vps-health-collect
+    mode: '0755'
+  register: vps_health_collector
+
+- name: Install the collector service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: '0644'
+  loop:
+    - vps-health.service
+    - vps-health.timer
+  register: vps_health_units
+
+- name: Enable the collector timer
+  ansible.builtin.systemd:
+    name: vps-health.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ vps_health_units is changed }}"
+
+- name: Collect once now, so the state file exists  # noqa: no-handler
+  ansible.builtin.systemd:
+    name: vps-health.service
+    state: started
+  when: vps_health_collector is changed or vps_health_units is changed
+
+- name: Create the Hermes scripts folder
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.hermes/scripts"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+
+- name: Install the Hermes health scripts
+  ansible.builtin.copy:
+    src: "hermes_scripts/{{ item }}"
+    dest: "{{ vps_hermes_home }}/.hermes/scripts/{{ item }}"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+  loop:
+    - vps_health_alert.py
+    - ansible_cron_sync.py
+
+- name: Install the daily report script (local model, no paid API)
+  ansible.builtin.template:
+    src: vps_health_report.py.j2
+    dest: "{{ vps_hermes_home }}/.hermes/scripts/vps_health_report.py"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+
+- name: Declare the scheduled Hermes jobs managed by Ansible
+  ansible.builtin.copy:
+    dest: "{{ vps_hermes_home }}/.hermes/scripts/.ansible_cron_jobs.json"
+    content: "{{ vps_health_cron_jobs | to_nice_json }}\n"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+
+- name: Synchronise the scheduled Hermes jobs
+  ansible.builtin.command:
+    cmd: >-
+      /usr/bin/python3 {{ vps_hermes_home }}/.hermes/scripts/ansible_cron_sync.py
+      {{ vps_hermes_home }}/.hermes/scripts/.ansible_cron_jobs.json
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  register: vps_health_cron_sync
+  changed_when: "'CHANGED' in vps_health_cron_sync.stdout"
