@@ -8,7 +8,7 @@ Une seule commande va du compte cloud vide à l'agent en service. Elle reste dan
 
 ```mermaid
 flowchart LR
-    dev["Poste admin<br/>(Terraform, Ansible)"] -- "terraform apply" --> oci
+    dev["Poste admin<br/>(Terraform, Ansible)<br/>🔑 clé privée age"] -- "terraform apply" --> oci
     dev -- "ansible-playbook (SSH)" --> vm
     subgraph oci["Oracle Cloud · eu-paris-1 (Always Free)"]
         subgraph vcn["VCN 10.0.0.0/16"]
@@ -17,13 +17,17 @@ flowchart LR
             end
         end
         igw["Internet Gateway"]
+        bucket[("Object Storage<br/>hermes-backups<br/>suppression à 30 j")]
+        budget["Budget 1 €/mois<br/>alertes email"]
     end
     vm --- igw
     vm -- "API LLM (sortant)" --> llm["OpenRouter"]
     vm -- "long polling (sortant)" --> tg["Telegram"]
+    vm -- "chaque nuit 3 h · chiffré age<br/>instance principal : créer/lire seulement" --> bucket
+    bucket -. "restauration<br/>(déchiffrée sur le poste)" .-> dev
 ```
 
-Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle. Seul SSH entre sur la VM.
+Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle. Seul SSH entre sur la VM. Chaque nuit, la VM dépose une sauvegarde chiffrée de l'agent dans un bucket qu'elle ne peut ni relire en clair, ni vider.
 
 ## Ce que montre le projet
 
