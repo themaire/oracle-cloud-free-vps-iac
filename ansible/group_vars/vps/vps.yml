@@ -2,7 +2,7 @@ users_admin:
   - { name: "nico", password: "{{ vault_users_password_nico }}" }
 
 # Modèle par défaut de Hermes (fournisseur/modèle)
-vps_hermes_model: "{{ vault_hermes_model | default('anthropic/claude-sonnet-5.5') }}"
+vps_hermes_model: "{{ vault_hermes_model | default('nvidia/nemotron-3.5-lightning:free') }}" # modèle gratuit par défaut (règle zéro euro)
 
 # Secrets écrits dans ~hermes/.hermes/.env
 vps_hermes_env: "{{ vault_hermes_env }}"
