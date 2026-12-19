@@ -12,7 +12,12 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
       - name: terraform fmt
         run: terraform fmt -check -recursive
-      - name: terraform validate
+      - name: terraform validate (couche principale)
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: terraform validate (couche persistante)
+        working-directory: persistent
         run: |
           terraform init -backend=false -input=false
           terraform validate

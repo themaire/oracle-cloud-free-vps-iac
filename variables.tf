@@ -37,26 +37,10 @@ variable "ssh_allowed_cidr" {
   default     = "0.0.0.0/0"
 }
 
-# === Budget (budget.tf) ===
-variable "budget_alert_email" {
-  description = "Adresse qui reçoit les alertes de budget"
-  type        = string
-}
 
-variable "budget_amount" {
-  description = "Budget mensuel du compte, dans la devise du compte (1 = filet de sécurité : tout doit rester Always Free)"
-  type        = number
-  default     = 1
-}
-
-# === Sauvegardes (storage.tf) ===
+# === Sauvegardes (storage.tf) — le bucket est créé par persistent/ ===
 variable "backup_bucket_name" {
   type    = string
   default = "hermes-backups"
 }
 
-variable "backup_retention_days" {
-  description = "Les sauvegardes plus anciennes sont supprimées par Object Storage (reste loin des 10 Go Always Free)"
-  type        = number
-  default     = 30
-}

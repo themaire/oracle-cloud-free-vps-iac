@@ -10,12 +10,9 @@ output "ssh_command" {
   value = "ssh -i ~/.ssh/id_ed25519 ubuntu@${oci_core_instance.vps.public_ip}"
 }
 
-output "budget" {
-  value = "${oci_budget_budget.safety_net.display_name} : ${oci_budget_budget.safety_net.amount} / mois"
-}
 
 output "backup_bucket" {
-  value = "${data.oci_objectstorage_namespace.ns.namespace}/${oci_objectstorage_bucket.hermes_backups.name}"
+  value = "${data.oci_objectstorage_namespace.ns.namespace}/${var.backup_bucket_name}"
 }
 
 output "objectstorage_namespace" {

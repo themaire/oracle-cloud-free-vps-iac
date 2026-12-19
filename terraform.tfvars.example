@@ -8,6 +8,5 @@ memory_gb = 12
 # Recommandé : restreindre SSH à son IP
 # ssh_allowed_cidr = "203.0.113.10/32"
 
-# Alertes de budget (budget.tf)
-budget_alert_email = "vous@example.com"
-# budget_amount    = 1
+# Couche persistent/ uniquement : alertes de budget
+# budget_alert_email = "vous@example.com"

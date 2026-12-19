@@ -35,6 +35,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 |---|---|
 | **Infrastructure as Code** | Terraform, provider `oracle/oci` : VCN, sous-réseau, passerelle Internet, routage, security list, instance *flex*. Image Ubuntu trouvée automatiquement (data source), versions des providers figées (`.terraform.lock.hcl`). |
 | **Contraintes réelles du cloud** | Limites du compte lues par l'API (`oci_limits`), différentes des limites gratuites annoncées. Gestion de l'erreur `Out of host capacity` par un script de relance (`retry-apply.sh`). |
+| **Infra jetable / données durables** | Deux couches Terraform à états séparés : `terraform destroy` supprime réseau et VM, jamais le bucket des sauvegardes ni le budget (`persistent/`, bucket protégé par `prevent_destroy`). Migration de l'état existant par blocs `import` / `removed` sans aucune recréation. |
 | **Maîtrise des coûts (FinOps)** | Budget Oracle de 1 €/mois géré en Terraform (`budget.tf`), avec deux alertes email : dépense réelle dès le premier centime, et dépassement prévu sur le mois. Filet de sécurité d'un compte « Pay As You Go » qui doit rester à 0 €. |
 | **Gestion de configuration** | Rôle Ansible `vps_configurator` organisé en catégories de tâches activables (`mandatory` / `optional` / `experimental`). Il vient de mon rôle [raspberry_pi_configurator](https://github.com/themaire/ansible-role-raspberry_pi_configurator), adapté à un serveur cloud. |
 | **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
@@ -46,7 +47,8 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 
 ```
 .
-├── versions.tf · variables.tf · network.tf · compute.tf · storage.tf · budget.tf · outputs.tf   # Terraform
+├── versions.tf · variables.tf · network.tf · compute.tf · storage.tf · outputs.tf   # couche jetable : réseau, VM, accès au bucket
+├── persistent/                     # couche durable (état séparé) : bucket + cycle de vie, budget
 ├── terraform.tfvars.example
 ├── retry-apply.sh                  # relance apply tant que la capacité A1 manque
 ├── ansible/
@@ -64,9 +66,11 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 **Prérequis** : un compte Oracle Cloud (Free Tier), Terraform 1.5 ou plus, Ansible 2.19 ou plus, une clé SSH ed25519.
 
 1. **Accès API Oracle** : créer une clé API dans la console (*My profile → API keys*) et la déclarer dans `~/.oci/config`, profil `DEFAULT`.
-2. **Variables Terraform** :
+2. **Variables Terraform et couche persistante** (une seule fois) :
    ```bash
-   cp terraform.tfvars.example terraform.tfvars   # OCID du compte, taille de la VM
+   cp terraform.tfvars.example terraform.tfvars              # OCID du compte, taille de la VM
+   cp terraform.tfvars.example persistent/terraform.tfvars   # OCID du compte, email des alertes
+   (cd persistent && terraform init && terraform apply)       # bucket de sauvegardes + budget
    terraform init
    ```
 3. **Secrets** :
@@ -93,6 +97,12 @@ ansible-playbook restore_hermes.yml --vault-password-file ../vault_pass.txt -e v
 
 Chaque nuit vers 3 h, la VM sauvegarde elle-même Hermes dans le bucket `hermes-backups` (`storage.tf`), chiffré avec la clé publique age ; seule la clé privée, restée sur le poste, peut déchiffrer.
 La sauvegarde utilise `hermes backup` / `hermes import` (config, identité, mémoire, compétences, sessions), est chiffrée sur le poste car elle contient les clés API et l'historique, et les 7 dernières sont conservées. Testée : une modification de `SOUL.md` est bien annulée par la restauration (empreinte MD5 identique à l'origine).
+
+**Cycle « infra jetable »** : les sauvegardes et le budget sont dans `persistent/`, qu'un `destroy` de la couche principale ne touche pas.
+```bash
+terraform destroy                 # VM + réseau supprimés ; bucket, sauvegardes et budget intacts
+RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoire
+```
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
 
