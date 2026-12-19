@@ -85,9 +85,26 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
    ```
 4. **Déploiement** :
    ```bash
-   ./ansible/deploy.sh
+   VAULT_PASS_FILE=vault_pass.txt ./ansible/deploy.sh
    ```
-   Le script crée la VM (en réessayant si Oracle manque de capacité) et attend qu'elle réponde en SSH. Il fait ensuite un premier passage en `ubuntu`, puis un second en `nico`, qui verrouille le compte `ubuntu`.
+   Le script crée la VM (en réessayant si Oracle manque de capacité) et attend qu'elle réponde en SSH. Sur une VM neuve, il fait un premier passage en `ubuntu`, puis un second en `nico`, qui verrouille le compte `ubuntu`. Sur une VM existante, Terraform ne change rien et le playbook passe directement en `nico`.
+
+   Paramètres (variables d'environnement, toutes facultatives) :
+
+   | Variable | Effet | Par défaut |
+   |---|---|---|
+   | `VAULT_PASS_FILE` | fichier du mot de passe du vault | demandé au clavier |
+   | `RESTORE=1` | restaure ensuite la dernière sauvegarde de Hermes (VM neuve) | `0` |
+   | `TRIES` | tentatives si Oracle manque de capacité A1 | `24` |
+   | `PAUSE` | secondes entre deux tentatives | `300` |
+
+   Pour ne relancer que la configuration (sans Terraform), avec le détail des changements :
+   ```bash
+   cd ansible
+   ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt --check --diff   # simulation : ce qui changerait, sans rien modifier
+   ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt --diff          # pour de vrai, fichiers modifiés affichés
+   ```
+   Ajouter `-v` pour plus de détails. Sur une VM à jour, le résultat attendu est `changed=0`. En simulation, quelques téléchargements apparaissent « changed » : Ansible ne peut pas comparer un fichier sans le télécharger.
 
 **Sauvegarde et restauration de Hermes** (la VM est jetable, la mémoire de l'agent ne l'est pas) :
 ```bash
