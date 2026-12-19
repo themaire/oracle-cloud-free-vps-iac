@@ -1,0 +1,9 @@
+- name: Restore the latest Hermes Agent backup (or -e vps_hermes_restore_file=/path.zip)
+  hosts: vps
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Restore Hermes
+      ansible.builtin.include_role:
+        name: vps_configurator
+        tasks_from: hermes_restore.yml

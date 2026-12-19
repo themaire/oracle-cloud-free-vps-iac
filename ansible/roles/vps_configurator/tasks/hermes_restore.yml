@@ -1,0 +1,64 @@
+---
+# Restauration d'une sauvegarde faite par hermes_backup.yml, avec `hermes import --force`.
+# Par défaut la plus récente du dossier de sauvegardes ; sinon -e vps_hermes_restore_file=/chemin.zip
+# Le .env est réécrit depuis le vault ensuite : pour les secrets, c'est le vault qui fait foi.
+
+- name: Pick the backup to restore
+  ansible.builtin.set_fact:
+    vps_restore_src: >-
+      {{ vps_hermes_restore_file if vps_hermes_restore_file | length > 0
+         else (lookup('ansible.builtin.fileglob', vps_hermes_backup_dir ~ '/hermes-backup-' ~ inventory_hostname ~ '-*.zip', wantlist=True)
+               | sort | last | default('')) }}
+
+- name: Check there is a backup to restore
+  ansible.builtin.assert:
+    that: vps_restore_src | length > 0
+    fail_msg: "Aucune sauvegarde trouvée dans {{ vps_hermes_backup_dir }} : lancez d'abord backup_hermes.yml."
+    quiet: true
+
+- name: Show the backup being restored
+  ansible.builtin.debug:
+    msg: "Restauration de {{ vps_restore_src | basename }}"
+
+# Le module copy déchiffre lui-même un fichier ansible-vault (mot de passe déjà chargé pour le vault)
+- name: Send the backup to the VPS (decrypted on the way)
+  ansible.builtin.copy:
+    src: "{{ vps_restore_src }}"
+    dest: "{{ vps_hermes_home }}/hermes-restore.zip"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+    decrypt: true
+
+- name: Stop the gateway during the restore
+  ansible.builtin.systemd:
+    name: hermes-gateway
+    state: stopped
+
+- name: Restore the backup
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes import --force {{ vps_hermes_home }}/hermes-restore.zip"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  changed_when: true
+
+- name: Remove the restored archive from the VPS
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/hermes-restore.zip"
+    state: absent
+
+- name: Rewrite ~/.hermes/.env from the vault
+  ansible.builtin.template:
+    src: hermes.env.j2
+    dest: "{{ vps_hermes_home }}/.hermes/.env"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+  no_log: true
+
+- name: Start the gateway again
+  ansible.builtin.systemd:
+    name: hermes-gateway
+    state: started

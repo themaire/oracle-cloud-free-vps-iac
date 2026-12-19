@@ -1,0 +1,89 @@
+---
+# Sauvegarde de Hermes avec sa propre commande `hermes backup` (config, mémoire, compétences,
+# sessions, données ; sans le code). L'archive est rapatriée sur le poste de contrôle puis
+# chiffrée avec ansible-vault : elle contient le .env (clés API) et l'historique des conversations.
+
+- name: Check that the vault password file exists on the controller
+  ansible.builtin.stat:
+    path: "{{ vps_hermes_backup_vault_password_file }}"
+  delegate_to: localhost
+  become: false
+  register: vps_backup_vault_pass
+
+- name: Refuse to keep an unencrypted backup
+  ansible.builtin.assert:
+    that: vps_backup_vault_pass.stat.exists
+    fail_msg: >-
+      Fichier du mot de passe du vault introuvable ({{ vps_hermes_backup_vault_password_file }}) :
+      la sauvegarde ne serait pas chiffrée. Donnez-le avec VAULT_PASS_FILE=/chemin/du/fichier.
+    quiet: true
+
+- name: Name the backup
+  ansible.builtin.set_fact:
+    vps_backup_name: "hermes-backup-{{ inventory_hostname }}-{{ lookup('ansible.builtin.pipe', 'date +%Y%m%d-%H%M%S') }}.zip"
+
+- name: Create the backup on the VPS
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes backup -o {{ vps_hermes_home }}/{{ vps_backup_name }} -k 0"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  changed_when: true
+
+- name: Create the local backup folder
+  ansible.builtin.file:
+    path: "{{ vps_hermes_backup_dir }}"
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+
+- name: Bring the backup back to the controller
+  ansible.builtin.fetch:
+    src: "{{ vps_hermes_home }}/{{ vps_backup_name }}"
+    dest: "{{ vps_hermes_backup_dir }}/{{ vps_backup_name }}"
+    flat: true
+
+- name: Remove the copy left on the VPS
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/{{ vps_backup_name }}"
+    state: absent
+
+- name: Encrypt the backup with ansible-vault
+  ansible.builtin.command:
+    cmd: >-
+      ansible-vault encrypt --vault-password-file {{ vps_hermes_backup_vault_password_file | quote }}
+      {{ (vps_hermes_backup_dir ~ '/' ~ vps_backup_name) | quote }}
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Restrict the backup file permissions
+  ansible.builtin.file:
+    path: "{{ vps_hermes_backup_dir }}/{{ vps_backup_name }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+
+- name: List local backups
+  ansible.builtin.find:
+    paths: "{{ vps_hermes_backup_dir }}"
+    patterns: "hermes-backup-{{ inventory_hostname }}-*.zip"
+  delegate_to: localhost
+  become: false
+  register: vps_backup_files
+
+- name: Delete the oldest local backups
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ (vps_backup_files.files | sort(attribute='mtime', reverse=true))[vps_hermes_backup_keep | int :] }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  delegate_to: localhost
+  become: false
+
+- name: Show the backup
+  ansible.builtin.debug:
+    msg: "Sauvegarde chiffrée : {{ vps_hermes_backup_dir | realpath }}/{{ vps_backup_name }}"

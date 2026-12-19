@@ -35,6 +35,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 | **Gestion de configuration** | Rôle Ansible `vps_configurator` organisé en catégories de tâches activables (`mandatory` / `optional` / `experimental`). Il vient de mon rôle [raspberry_pi_configurator](https://github.com/themaire/ansible-role-raspberry_pi_configurator), adapté à un serveur cloud. |
 | **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
 | **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
+| **Sauvegarde / PRA** | Playbooks `backup_hermes.yml` / `restore_hermes.yml` : archive applicative rapatriée et chiffrée (ansible-vault), rétention, restauration vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
 | **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
 
 ## Arborescence
@@ -46,7 +47,8 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 ├── retry-apply.sh                  # relance apply tant que la capacité A1 manque
 ├── ansible/
 │   ├── deploy.sh                   # procédure complète : VM -> SSH -> playbook
-│   ├── play_vps.yml · inventory.yml · ansible.cfg · requirements.yml
+│   ├── play_vps.yml · backup_hermes.yml · restore_hermes.yml
+│   ├── inventory.yml · ansible.cfg · requirements.yml
 │   ├── group_vars/vps/vps.yml      # (+ vault.yml chiffré, non versionné)
 │   ├── group_vars/vault.yml.example
 │   └── roles/vps_configurator/     # defaults, tasks, handlers, templates, files
@@ -76,6 +78,15 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
    ```
    Le script crée la VM (en réessayant si Oracle manque de capacité) et attend qu'elle réponde en SSH. Il fait ensuite un premier passage en `ubuntu`, puis un second en `nico`, qui verrouille le compte `ubuntu`.
 
+**Sauvegarde et restauration de Hermes** (la VM est jetable, la mémoire de l'agent ne l'est pas) :
+```bash
+cd ansible
+ansible-playbook backup_hermes.yml  --vault-password-file ../vault_pass.txt   # -> backups/*.zip chiffré (ansible-vault)
+ansible-playbook restore_hermes.yml --vault-password-file ../vault_pass.txt   # dernière sauvegarde, ou -e vps_hermes_restore_file=...
+RESTORE=1 ./ansible/deploy.sh                                                  # VM neuve + mémoire restaurée
+```
+La sauvegarde utilise `hermes backup` / `hermes import` (config, identité, mémoire, compétences, sessions), est chiffrée sur le poste car elle contient les clés API et l'historique, et les 7 dernières sont conservées. Testée : une modification de `SOUL.md` est bien annulée par la restauration (empreinte MD5 identique à l'origine).
+
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
 
 ## Bon à savoir sur l'offre Always Free
@@ -92,6 +103,8 @@ Le playbook se relance sans risque pour appliquer une modification. Pour mettre 
 - [x] VM A1 créée (1 OCPU / 6 Go, Ubuntu 24.04 arm64)
 - [x] Premier déploiement de Hermes Agent : passerelle Telegram connectée
 - [x] Playbook idempotent vérifié : second passage complet à `changed=0`
+- [x] Sauvegarde / restauration de Hermes testées
+- [ ] Sauvegarde automatique nocturne vers Object Storage (Always Free)
 
 ## Licence
 

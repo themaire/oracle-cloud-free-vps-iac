@@ -43,3 +43,6 @@ oci_config*
 .idea/
 *.swp
 *.log
+
+# --- Sauvegardes de Hermes (chiffrées, mais elles restent sur le poste) ---
+backups/

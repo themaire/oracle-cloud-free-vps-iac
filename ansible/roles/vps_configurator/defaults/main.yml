@@ -119,3 +119,13 @@ vps_hermes_env: {}
 vps_hermes_gateway: true
 # true : lance `hermes update` à ce passage (mise à jour vers la dernière version stable)
 vps_hermes_update: false
+
+# === Sauvegarde / restauration de Hermes (hermes_backup.yml, hermes_restore.yml) ===
+# Dossier des sauvegardes sur le poste de contrôle (non versionné)
+vps_hermes_backup_dir: "{{ playbook_dir }}/../backups"
+# Nombre de sauvegardes gardées sur le poste
+vps_hermes_backup_keep: 7
+# Fichier du mot de passe du vault, pour chiffrer les sauvegardes (elles contiennent le .env et les conversations)
+vps_hermes_backup_vault_password_file: "{{ lookup('ansible.builtin.env', 'VAULT_PASS_FILE') | default(playbook_dir ~ '/../vault_pass.txt', true) }}"
+# Restauration : chemin d'une sauvegarde précise, sinon la plus récente de vps_hermes_backup_dir
+vps_hermes_restore_file: ""

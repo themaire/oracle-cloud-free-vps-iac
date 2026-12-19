@@ -73,4 +73,6 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - Compte `ubuntu` verrouillé ; connexion : `ssh nico@$(terraform output -raw public_ip)` (clé `~/.ssh/id_ed25519`).
 - Mot de passe du vault : `vault_pass.txt` à la racine (ignoré par git) → `ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt` depuis `ansible/`.
 - Pièges rencontrés au premier déploiement : `-u ubuntu` ne prime pas sur `ansible_user` de l'inventaire (utiliser `-e ansible_user=ubuntu`) ; `fastfetch` absent d'Ubuntu 24.04 ; shell bash/zsh qui se contredisaient (corrigé, passage à vide = `changed=0`).
+- Sauvegarde/restauration (testées le 2026-12-19) : `ansible/backup_hermes.yml` (`hermes backup` → `backups/*.zip` chiffré ansible-vault, 7 gardées, ~10 s) et `ansible/restore_hermes.yml` (`hermes import --force`, puis `.env` réécrit depuis le vault, ~16 s) ; `RESTORE=1 ./ansible/deploy.sh` pour une VM neuve. L'archive contient `.env` et `auth.json` : ne jamais la laisser en clair.
+- Idée suivante validée par Nico sous condition de gratuité : sauvegarde nocturne automatique vers un bucket Object Storage Always Free (vérifier la limite gratuite exacte avant de créer).
 - Le script de relance est terminé ; `retry-apply.sh` reste utile pour recréer la VM.

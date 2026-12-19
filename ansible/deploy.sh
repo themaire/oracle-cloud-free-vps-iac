@@ -4,6 +4,7 @@
 #
 # Usage : ./ansible/deploy.sh            (depuis la racine du projet ou ailleurs)
 #   VAULT_PASS_FILE=~/.ansible/vault_vps  pour éviter de taper le mot de passe du vault
+#   RESTORE=1  restaure ensuite la dernière sauvegarde de Hermes (backups/, voir backup_hermes.yml)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -38,4 +39,10 @@ ansible-playbook play_vps.yml ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${VAULT_ARGS[@]
 if [ -n "${USER_ARGS[*]+x}" ]; then
   echo "Second passage en nico pour verrouiller le compte ubuntu..."
   ansible-playbook play_vps.yml "${VAULT_ARGS[@]}"
+fi
+
+# 5. Option : remettre la mémoire de Hermes (dernière sauvegarde de backups/)
+if [ "${RESTORE:-0}" = "1" ]; then
+  echo "Restauration de la dernière sauvegarde de Hermes..."
+  ansible-playbook restore_hermes.yml "${VAULT_ARGS[@]}"
 fi

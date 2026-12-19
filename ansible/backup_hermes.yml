@@ -1,0 +1,9 @@
+- name: Back up Hermes Agent (config, memory, skills, sessions) to the controller, encrypted
+  hosts: vps
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Back up Hermes
+      ansible.builtin.include_role:
+        name: vps_configurator
+        tasks_from: hermes_backup.yml
