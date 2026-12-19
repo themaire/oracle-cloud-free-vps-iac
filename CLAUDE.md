@@ -11,7 +11,8 @@ VPS gratuit (Always Free) sur Oracle Cloud, géré avec Terraform.
 - Ampere A1 : **2 OCPU / 12 Go** maximum (pas 4 / 24 comme les règles Free Tier habituelles). Dépasser donne `400-LimitExceeded`.
 - Stockage bloc Always Free : 200 Go au total (boot volume actuel : 50 Go).
 - `500-InternalError, Out of host capacity` = pas de stock A1 à Paris : relancer avec `./retry-apply.sh [tentatives] [pause_s]`.
-- Oracle peut récupérer une VM Always Free inactive sur 7 jours (CPU, réseau et mémoire très faibles).
+- Compte passé en **Pay As You Go** le 2026-12-19 (carte bancaire enregistrée) : les ressources Always Free restent gratuites, tout dépassement est facturé. Plus de récupération des VM inactives (règle réservée aux comptes gratuits).
+- Les limites du compte peuvent augmenter après le passage : elles ne sont PAS la limite gratuite. Rester à 2 OCPU / 12 Go max et 200 Go de stockage au total.
 
 ## Infrastructure
 - `network.tf` : VCN 10.0.0.0/16, sous-réseau public 10.0.1.0/24, Internet Gateway, security list (SSH 22 + ICMP 3/4 seulement).
@@ -59,7 +60,7 @@ Le but est d'y faire tourner un agent IA. Deux pistes envisagées :
 - Procédure complète : `ansible/deploy.sh`. Elle relance la création de la VM, attend que SSH réponde, puis lance le playbook. Le premier passage se fait en `ubuntu`, les suivants en `nico`.
 - Vault : `ansible/group_vars/vps/vault.yml` (exclu de git), à créer depuis `group_vars/vault.yml.example`.
 
-## Relance de la création de la VM (relancée le 2026-12-17 21:16, jusqu'au 18 vers 21:15)
+## Relance de la création de la VM (relancée le 2026-12-19 17:11 après passage en Pay As You Go)
 - Processus indépendant de Claude Code (nohup + caffeinate -i, le Mac ne se met pas en veille) : `retry-apply.sh 288 300`, une tentative toutes les 5 min pendant 24 h, journal dans `retry.log` (non versionné).
 - Taille demandée depuis le 2026-12-17 ~23:58 : 1 OCPU / 6 Go (plus facile à obtenir) ; remonter à 2 / 12 dans `terraform.tfvars` une fois la VM créée si la capacité le permet.
 - À la fin, notification macOS « Oracle VPS » : VM créée (avec l'IP), pas de capacité, ou erreur.
