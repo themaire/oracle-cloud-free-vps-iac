@@ -1,0 +1,59 @@
+#!/bin/sh
+# Managed by Ansible (vps_configurator, wireguard.yml)
+# Pare-feu du tunnel WireGuard, en liste blanche, dans des chaînes dédiées (WG-IN, WG-OUT) :
+# - entrée par le tunnel : seulement depuis la maison, vers les ports {{ vps_wireguard_inbound_ports | join(', ') }} ;
+# - sortie par le tunnel : seulement vers la liste blanche du vault ; l'agent IA du VPS (compte
+#   {{ vps_hermes_user }}) est exclu sauf « agent_vps: true » ; les conteneurs Docker : jamais.
+# Les règles d'Oracle (INPUT ... REJECT) ne sont pas modifiées : on insère un saut en tête.
+set -eu
+IF="${2:-wg0}"
+IPT="iptables -w"
+
+down() {
+  $IPT -D INPUT -i "$IF" -j WG-IN 2>/dev/null || true
+  $IPT -D OUTPUT -o "$IF" -j WG-OUT 2>/dev/null || true
+  $IPT -D DOCKER-USER -o "$IF" -j REJECT 2>/dev/null || true
+  for c in WG-IN WG-OUT; do $IPT -F "$c" 2>/dev/null || true; $IPT -X "$c" 2>/dev/null || true; done
+}
+
+up() {
+  down
+  $IPT -N WG-IN
+  $IPT -A WG-IN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+{% for src in vps_wireguard_allowed_ips %}
+  $IPT -A WG-IN -s {{ src }} -p icmp -j ACCEPT
+{% for port in vps_wireguard_inbound_ports %}
+  $IPT -A WG-IN -s {{ src }} -p tcp --dport {{ port }} -j ACCEPT
+{% endfor %}
+{% endfor %}
+  $IPT -A WG-IN -j REJECT --reject-with icmp-host-prohibited
+  $IPT -I INPUT 1 -i "$IF" -j WG-IN
+
+  $IPT -N WG-OUT
+  $IPT -A WG-OUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+{% for h in vault_wireguard_whitelist | default([]) %}
+  # {{ h.name }}
+{% if not (h.agent_vps | default(false) | bool) %}
+  $IPT -A WG-OUT -d {{ h.host }} -m owner --uid-owner {{ vps_hermes_user }} -j REJECT
+{% endif %}
+  $IPT -A WG-OUT -d {{ h.host }} -p icmp -j ACCEPT
+{% if h.ports | default([]) | length > 0 %}
+{% for port in h.ports %}
+  $IPT -A WG-OUT -d {{ h.host }} -p {{ h.proto | default('tcp') }} --dport {{ port }} -j ACCEPT
+{% endfor %}
+{% else %}
+  $IPT -A WG-OUT -d {{ h.host }} -j ACCEPT
+{% endif %}
+{% endfor %}
+  $IPT -A WG-OUT -j REJECT
+  $IPT -I OUTPUT 1 -o "$IF" -j WG-OUT
+
+  # Docker (FORWARD) : aucun conteneur ne passe par le tunnel
+  if $IPT -n -L DOCKER-USER >/dev/null 2>&1; then $IPT -I DOCKER-USER 1 -o "$IF" -j REJECT; fi
+}
+
+case "${1:-}" in
+  up) up ;;
+  down) down ;;
+  *) echo "usage: $0 up|down [interface]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,21 @@
+# Managed by Ansible (vps_configurator, wireguard.yml) : NE PAS MODIFIER À LA MAIN
+# Tunnel VPS -> Freebox. C'est le VPS qui appelle (UDP sortant) : aucun port ouvert chez Oracle.
+[Interface]
+PrivateKey = {{ vault_wireguard_private_key }}
+Address = {{ vault_wireguard_address }}
+# Pas de ligne DNS : la résolution de noms du système reste celle d'Oracle.
+# Pare-feu du tunnel (liste blanche) posé à la montée de l'interface, retiré à la descente.
+PostUp = /usr/local/sbin/wg-guard up %i
+PreDown = /usr/local/sbin/wg-guard down %i
+
+[Peer]
+# Freebox
+PublicKey = {{ vault_wireguard_peer_public_key }}
+{% if vault_wireguard_preshared_key | default('') | length > 0 %}
+PresharedKey = {{ vault_wireguard_preshared_key }}
+{% endif %}
+Endpoint = {{ vault_wireguard_endpoint }}
+# Seulement le réseau de la maison : JAMAIS 0.0.0.0/0 (vérifié par une assertion), sinon
+# tout le trafic du VPS partirait chez toi et l'accès SSH par l'IP publique serait perdu.
+AllowedIPs = {{ vps_wireguard_allowed_ips | join(', ') }}
+PersistentKeepalive = 25

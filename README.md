@@ -24,10 +24,11 @@ flowchart LR
     vm -- "API LLM (sortant)" --> llm["OpenRouter"]
     vm -- "long polling (sortant)<br/>rapport de santé, alertes" --> tg["Telegram"]
     vm -- "chaque nuit 3 h · chiffré age<br/>instance principal : créer/lire seulement" --> bucket
+    vm <-- "WireGuard (UDP sortant)<br/>liste blanche" --> home["Maison<br/>Freebox · Raspberry Pi"]
     bucket -. "restauration<br/>(déchiffrée sur le poste)" .-> dev
 ```
 
-Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle, et Ollama n'écoute que sur `127.0.0.1`. Seul SSH entre sur la VM. Chaque nuit, la VM dépose une sauvegarde chiffrée de l'agent dans un bucket qu'elle ne peut ni relire en clair, ni vider.
+Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le fournisseur de modèle, et Ollama n'écoute que sur `127.0.0.1`. Seul SSH entre sur la VM depuis Internet. La VM ouvre elle-même un tunnel WireGuard vers la Freebox de la maison : depuis chez soi, on joint SSH et l'interface web de Hermes par le tunnel, et la VM ne voit de la maison que les machines d'une liste blanche. Chaque nuit, la VM dépose une sauvegarde chiffrée de l'agent dans un bucket qu'elle ne peut ni relire en clair, ni vider.
 
 ## Ce que montre le projet
 
@@ -42,6 +43,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 | **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
 | **Supervision** | Collecte de l'état de la VM sans IA (script Python lancé par une minuterie systemd toutes les 10 min) : disque, mémoire, swap/zswap, services, sauvegarde de la nuit, fail2ban, mises à jour, redémarrage en attente. Alerte Telegram **seulement quand la liste des problèmes change** (aucun appel de modèle), puis rapport quotidien rédigé par le modèle local : 0 € d'API. Elle a trouvé dès son premier passage une vraie panne : fail2ban ne voyait aucune tentative SSH (nom du service différent sur Ubuntu 24.04), corrigé. |
 | **IA locale sur CPU ARM** | Ollama installé par le rôle, limité à `127.0.0.1` (vérifié par une assertion et par `ss` au déploiement). Gemma 4 *e4b* QAT (Q4_0, profite des optimisations ARM de llama.cpp), gardé en RAM et préchargé au démarrage, flash attention, cache de contexte en q8_0, priorité basse (`Nice`) pour ne pas gêner l'agent. Branché sur Hermes comme fournisseur secondaire. |
+| **Réseau privé (VPN)** | Tunnel WireGuard du VPS vers le serveur WireGuard de la Freebox, sans port ouvert chez Oracle (le VPS appelle). Tunnel limité au réseau de la maison (une assertion refuse `0.0.0.0/0`), pare-feu en liste blanche posé et retiré avec l'interface (`PostUp`/`PreDown`) : entrée seulement vers SSH et la Webapp, sortie seulement vers les hôtes du vault, conteneurs Docker exclus (`DOCKER-USER`), accès de l'agent IA réglable hôte par hôte. Testé compte par compte. |
 | **Sauvegarde / PRA** | Sauvegarde **nocturne automatique** (minuterie systemd) vers un bucket Object Storage Always Free, chiffrée avec **age** vers une clé publique : la VM ne peut ni relire, ni supprimer, ni écraser ses sauvegardes (*instance principal* + politique IAM au moindre privilège, testées). Suppression après 30 jours par règle de cycle de vie. Sauvegarde manuelle chiffrée (ansible-vault) sur le poste, restauration depuis le poste ou le bucket vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
 | **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
 
@@ -150,6 +152,7 @@ Le playbook se relance sans risque pour appliquer une modification. Pour mettre 
 - [x] Sauvegarde automatique nocturne vers Object Storage (Always Free), restauration testée
 - [x] Supervision et rapport de santé quotidien sur Telegram, alertes sans appel de modèle
 - [x] Ollama local (Gemma 4 e4b) : rapport quotidien rédigé sur la VM, 0 € d'API
+- [x] Tunnel WireGuard vers la Freebox, pare-feu en liste blanche testé
 
 ## Licence
 

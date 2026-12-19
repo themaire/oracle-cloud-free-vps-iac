@@ -1,0 +1,68 @@
+---
+# WireGuard : le VPS se connecte au serveur WireGuard de la Freebox (le VPS appelle, en UDP
+# sortant : aucun port à ouvrir chez Oracle, rien à changer dans Terraform).
+# - tunnel limité au réseau de la maison (jamais 0.0.0.0/0) ;
+# - pare-feu en liste blanche (wg-guard) : entrée depuis la maison vers SSH et la Webapp
+#   Hermes seulement, sortie vers les hôtes du vault seulement, l'agent IA exclu ;
+# - clés et liste blanche dans le vault.
+
+- name: Check the WireGuard settings
+  ansible.builtin.assert:
+    that:
+      - vault_wireguard_private_key is defined and vault_wireguard_private_key is not search('COLLE-ICI')
+      - vault_wireguard_peer_public_key is defined and vault_wireguard_peer_public_key is not search('COLLE-ICI')
+      - vault_wireguard_endpoint is defined and vault_wireguard_endpoint is not search('COLLE-ICI')
+      - vault_wireguard_address is defined and vault_wireguard_address is not search('COLLE-ICI')
+      - "'0.0.0.0/0' not in vps_wireguard_allowed_ips and '::/0' not in vps_wireguard_allowed_ips"
+    fail_msg: >-
+      WireGuard : valeurs du vault manquantes (COLLE-ICI) ou AllowedIPs = 0.0.0.0/0 (interdit : tout
+      le trafic partirait chez toi et SSH serait coupé). ansible-vault edit group_vars/vps/vault.yml
+    quiet: true
+
+- name: Install WireGuard tools
+  ansible.builtin.apt:
+    name: wireguard-tools
+    state: present
+
+- name: Install the tunnel firewall script
+  ansible.builtin.template:
+    src: wg-guard.sh.j2
+    dest: /usr/local/sbin/wg-guard
+    mode: '0750'
+  register: vps_wireguard_guard
+
+- name: Write the WireGuard configuration (keys from the vault)
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    mode: '0600'
+  no_log: true # contient la clé privée
+  register: vps_wireguard_conf
+
+- name: Start the tunnel at boot
+  ansible.builtin.systemd:
+    name: wg-quick@wg0
+    enabled: true
+    state: "{{ 'restarted' if (vps_wireguard_conf is changed or vps_wireguard_guard is changed) else 'started' }}"
+
+- name: Check that the default route still goes through Oracle, not the tunnel
+  ansible.builtin.command:
+    cmd: ip route get 1.1.1.1
+  register: vps_wireguard_route
+  changed_when: false
+  failed_when: "'dev wg0' in vps_wireguard_route.stdout"
+
+- name: Wait for the handshake with the Freebox
+  ansible.builtin.command:
+    cmd: wg show wg0 latest-handshakes
+  register: vps_wireguard_hs
+  changed_when: false
+  retries: 12
+  delay: 5
+  until: (vps_wireguard_hs.stdout.split() | last | int) > 0
+
+- name: Show the tunnel state
+  ansible.builtin.debug:
+    msg: >-
+      Tunnel wg0 établi avec la Freebox ({{ vault_wireguard_address }}), liste blanche :
+      {{ vault_wireguard_whitelist | default([]) | map(attribute='name') | join(', ') or 'vide' }}

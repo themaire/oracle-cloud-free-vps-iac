@@ -20,3 +20,19 @@ vault_hermes_env:
   # Telegram : token donné par @BotFather, et TON identifiant numérique Telegram
   TELEGRAM_BOT_TOKEN: "123456:change-me"
   TELEGRAM_ALLOWED_USERS: "123456789"
+
+# === WireGuard vers la Freebox ===
+# Freebox OS : Paramètres > Serveur VPN > WireGuard > Utilisateurs > Ajouter, puis télécharger
+# le .conf et recopier ses valeurs ici (ne jamais le coller ailleurs, ni le commiter).
+vault_wireguard_private_key: "COLLE-ICI"      # [Interface] PrivateKey
+vault_wireguard_address: "COLLE-ICI"          # [Interface] Address (ex. 192.168.27.66/32)
+vault_wireguard_peer_public_key: "COLLE-ICI"  # [Peer] PublicKey (celle de la Freebox)
+vault_wireguard_preshared_key: ""             # [Peer] PresharedKey, si le .conf en contient une
+vault_wireguard_endpoint: "COLLE-ICI"         # [Peer] Endpoint (IP fixe full-stack:port)
+# Liste blanche : ce que le VPS a le droit de joindre chez toi par le tunnel (tout le reste est
+# refusé). agent_vps: false = l agent IA du VPS (compte hermes) n y a pas accès, seuls nico et root. ports: [] = tous.
+vault_wireguard_whitelist:
+  - name: mon-serveur
+    host: 192.168.1.50
+    ports: [22]
+    agent_vps: false

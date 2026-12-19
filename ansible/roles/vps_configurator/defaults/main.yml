@@ -49,6 +49,9 @@ vps_tasks:
       - name: ollama.yml
         # Ollama local (127.0.0.1 seulement) : `vps_ollama_enabled: true` dans l'inventaire
         active: "{{ vps_ollama_enabled | default(false) | bool }}"
+      - name: wireguard.yml
+        # Tunnel vers le serveur WireGuard de la Freebox : `vps_wireguard_enabled: true` dans l'inventaire
+        active: "{{ vps_wireguard_enabled | default(false) | bool }}"
       - name: vps_health.yml
         # Surveillance + rapport Telegram par Hermes : `vps_health_enabled: true` dans l'inventaire
         active: "{{ (hermes_agent | default(false) | bool) and (vps_health_enabled | default(false) | bool) }}"
@@ -161,7 +164,8 @@ vps_health_collect_every: 10min
 vps_health_services: >-
   {{ ['hermes-gateway', 'fail2ban', 'unattended-upgrades']
      + (['docker'] if (docker | default(false) | bool) else [])
-     + (['ollama'] if (vps_ollama_enabled | default(false) | bool) else []) }}
+     + (['ollama'] if (vps_ollama_enabled | default(false) | bool) else [])
+     + (['wg-quick@wg0'] if (vps_wireguard_enabled | default(false) | bool) else []) }}
 # Seuils d'alerte
 vps_health_disk_alert_pct: 85
 vps_health_mem_alert_pct: 10 # mémoire disponible en dessous de ce %
@@ -219,3 +223,14 @@ vps_ollama_hermes_model: "{{ vps_ollama_models | first }}"
 # Tâches annexes de Hermes envoyées à Ollama (gratuites et privées) ; [] = aucune
 vps_ollama_hermes_auxiliary_tasks:
   - title_generation
+
+# === WireGuard vers la Freebox (wireguard.yml) ===
+# Clés, adresse, point de terminaison et LISTE BLANCHE : dans le vault (vault_wireguard_*).
+# Réseaux de la maison joignables par le tunnel (AllowedIPs). JAMAIS 0.0.0.0/0.
+vps_wireguard_allowed_ips:
+  - 192.168.0.0/24 # réseau local de la Freebox
+  - 192.168.27.64/27 # clients WireGuard de la Freebox (téléphone en 4G...) : à vérifier dans Freebox OS
+# Ports du VPS ouverts AU TUNNEL SEULEMENT, depuis les réseaux ci-dessus
+vps_wireguard_inbound_ports:
+  - 22 # SSH
+  - 9120 # Webapp Hermes

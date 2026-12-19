@@ -16,3 +16,4 @@ all:
           hermes_backup_nightly: true
           vps_health_enabled: true   # surveillance + rapport de santé sur Telegram
           vps_ollama_enabled: true   # Ollama local (127.0.0.1), fournisseur secondaire de Hermes
+          vps_wireguard_enabled: true  # tunnel vers la Freebox (clés et liste blanche dans le vault)
