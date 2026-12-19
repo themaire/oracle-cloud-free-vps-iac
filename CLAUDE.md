@@ -2,6 +2,13 @@
 
 VPS gratuit (Always Free) sur Oracle Cloud, géré avec Terraform.
 
+## Règle n°1 : zéro euro
+Nico ne veut rien payer pour le moment : le compte sert à se faire la main, tout doit rester dans les limites **Always Free**.
+- Avant de créer ou d'agrandir une ressource (VM, disque, IP réservée, base de données, load balancer…), vérifier qu'elle est « Always Free-eligible » et que le total du compte reste dans les limites gratuites. En cas de doute, ne pas créer et demander.
+- Ne jamais se fier aux limites du compte (`oci_limits`) comme preuve de gratuité : en Pay As You Go, elles dépassent la partie gratuite.
+- Toute option payante (taille supérieure, services hors Always Free) se propose seulement en la signalant comme payante, avec une estimation du coût, et ne se crée qu'avec l'accord explicite de Nico.
+- Le budget `always-free-safety-net` (1 €/mois, `budget.tf`) doit rester en place.
+
 ## Compte et accès
 - Région d'origine : `eu-paris-1` (une seule zone de disponibilité : `EU-PARIS-1-AD-1`).
 - Authentification : clé API dans `~/.oci/config` (profil `DEFAULT`), clé privée `~/.oci/oci_api_key.pem`.
