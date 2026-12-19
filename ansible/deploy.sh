@@ -15,9 +15,12 @@ IP=$(terraform output -raw public_ip)
 echo "VM : $IP"
 
 # 2. Attendre SSH (cloud-init peut prendre 1 à 3 minutes)
+#    VM neuve : seul « ubuntu » existe ; VM déjà configurée : « ubuntu » est verrouillé, on teste nico.
 for i in $(seq 1 30); do
-  ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new \
-      -i ~/.ssh/id_ed25519 ubuntu@"$IP" true 2>/dev/null && break
+  for u in nico ubuntu; do
+    ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new \
+        -i ~/.ssh/id_ed25519 "$u@$IP" true 2>/dev/null && break 2
+  done
   echo "SSH pas encore prêt ($i/30)..."; sleep 10
 done
 

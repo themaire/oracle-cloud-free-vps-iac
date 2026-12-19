@@ -79,6 +79,7 @@
   ansible.builtin.uri:
     url: "http://{{ vps_ollama_bind }}/api/version"
   register: vps_ollama_api
+  check_mode: false # simple lecture : utile aussi en simulation (--check)
   retries: 10
   delay: 3
   until: vps_ollama_api.status == 200
@@ -145,6 +146,7 @@
     HOME: "{{ vps_hermes_home }}"
   loop: "{{ vps_ollama_hermes_settings | dict2items }}"
   register: vps_ollama_hermes_current
+  check_mode: false # simple lecture : utile aussi en simulation (--check)
   changed_when: false
   failed_when: false
   when: vps_ollama_hermes_settings is defined
