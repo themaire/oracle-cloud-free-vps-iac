@@ -129,7 +129,8 @@ RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoi
 **Supervision et IA locale** (activées dans `inventory.yml` par `vps_health_enabled` et `vps_ollama_enabled`) :
 - `/var/lib/vps-health/state.json` : l'état collecté toutes les 10 min (`systemctl list-timers vps-health.timer`) ;
 - tâches planifiées de Hermes : `sudo -iu hermes hermes cron list` (`vps-health-daily` à 8 h, `vps-health-alert` toutes les 10 min, toutes deux en mode `--no-agent`) ;
-- modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`. Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
+- modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`.
+- Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
 

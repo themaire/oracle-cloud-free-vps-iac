@@ -52,6 +52,9 @@ vps_tasks:
       - name: wireguard.yml
         # Tunnel vers le serveur WireGuard de la Freebox : `vps_wireguard_enabled: true` dans l'inventaire
         active: "{{ vps_wireguard_enabled | default(false) | bool }}"
+      - name: hermes_webapp.yml
+        # Webapp Hermes sur l'adresse du tunnel : `vps_hermes_webapp_enabled: true` dans l'inventaire
+        active: "{{ (hermes_agent | default(false) | bool) and (vps_hermes_webapp_enabled | default(false) | bool) }}"
       - name: vps_health.yml
         # Surveillance + rapport Telegram par Hermes : `vps_health_enabled: true` dans l'inventaire
         active: "{{ (hermes_agent | default(false) | bool) and (vps_health_enabled | default(false) | bool) }}"
@@ -234,3 +237,15 @@ vps_wireguard_allowed_ips:
 vps_wireguard_inbound_ports:
   - 22 # SSH
   - 9120 # Webapp Hermes
+
+# === Webapp Hermes (hermes_webapp.yml) ===
+# Adresse d'écoute : celle du VPS dans le tunnel WireGuard s'il existe, sinon 127.0.0.1
+# (tunnel SSH). Jamais d'adresse publique (assertion).
+vps_hermes_webapp_host: >-
+  {{ (vault_wireguard_address | default('127.0.0.1/32')).split('/') | first
+     if (vps_wireguard_enabled | default(false) | bool) else '127.0.0.1' }}
+vps_hermes_webapp_port: 9120 # doit figurer dans vps_wireguard_inbound_ports
+vps_hermes_webapp_settings:
+  enabled: true
+  host: "{{ vps_hermes_webapp_host }}"
+  port: "{{ vps_hermes_webapp_port }}"

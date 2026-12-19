@@ -1,0 +1,110 @@
+---
+# Webapp de Hermes (l'interface web servie par la passerelle), joignable seulement par le
+# tunnel WireGuard : elle écoute sur l'adresse du VPS dans le tunnel, et le pare-feu wg-guard
+# n'ouvre son port qu'aux réseaux de la maison. Hors 127.0.0.1, Hermes exige une connexion :
+# le mot de passe est choisi par l'admin (`sudo -iu hermes hermes webapp password`), jamais
+# par Ansible ni stocké ailleurs que sous forme d'empreinte dans config.yaml.
+
+- name: Refuse a public listen address for the Webapp
+  ansible.builtin.assert:
+    that: >-
+      vps_hermes_webapp_host == '127.0.0.1' or
+      vps_hermes_webapp_host is match('^(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)')
+    fail_msg: "La Webapp ne doit écouter que sur 127.0.0.1 ou une adresse privée (tunnel) : {{ vps_hermes_webapp_host }}"
+    quiet: true
+
+- name: Build the Webapp bundle (a few minutes on ARM, first time only)
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes webapp --build-only"
+    creates: "{{ vps_hermes_home }}/.hermes/hermes-agent/apps/desktop/dist-webapp"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+
+- name: Read the current Webapp settings
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config get --json webapp.{{ item.key }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  loop: "{{ vps_hermes_webapp_settings | dict2items }}"
+  register: vps_hermes_webapp_current
+  check_mode: false # simple lecture : utile aussi en simulation (--check)
+  changed_when: false
+  failed_when: false
+
+- name: Apply the Webapp settings that differ
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config set webapp.{{ item.item.key }} {{ item.item.value | string | lower | quote }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  loop: "{{ vps_hermes_webapp_current.results }}"
+  loop_control:
+    label: "webapp.{{ item.item.key }}"
+  when: item.rc != 0 or (item.stdout | from_json) | string | lower != item.item.value | string | lower # rc 1 = clé absente
+  changed_when: true
+  notify: Restart hermes gateway
+
+- name: Create the gateway drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/hermes-gateway.service.d
+    state: directory
+    mode: '0755'
+  when: vps_wireguard_enabled | default(false) | bool
+
+- name: Start the gateway after the tunnel (the Webapp listens on the tunnel address)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/hermes-gateway.service.d/after-wireguard.conf
+    content: |
+      # Managed by Ansible (vps_configurator, hermes_webapp.yml)
+      [Unit]
+      Wants=wg-quick@wg0.service
+      After=wg-quick@wg0.service
+    mode: '0644'
+  when: vps_wireguard_enabled | default(false) | bool
+  register: vps_hermes_webapp_dropin
+  notify: Restart hermes gateway
+
+- name: Reload systemd after the drop-in change  # noqa: no-handler
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: vps_hermes_webapp_dropin is changed
+
+- name: Apply a pending gateway restart now
+  ansible.builtin.meta: flush_handlers
+
+- name: Check that a Webapp password exists (Hermes refuses a tunnel bind without one)
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config get --json dashboard.basic_auth.password_hash"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  register: vps_hermes_webapp_auth_raw
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true # empreinte du mot de passe
+
+- name: Note whether the Webapp password is set
+  ansible.builtin.set_fact:
+    vps_hermes_webapp_password_set: "{{ vps_hermes_webapp_auth_raw.rc == 0 and (vps_hermes_webapp_auth_raw.stdout | from_json | length) > 0 }}"
+
+- name: Wait for the Webapp
+  ansible.builtin.wait_for:
+    host: "{{ vps_hermes_webapp_host }}"
+    port: "{{ vps_hermes_webapp_port }}"
+    timeout: 120
+  when: vps_hermes_webapp_host == '127.0.0.1' or vps_hermes_webapp_password_set | bool
+
+- name: Show how to reach the Webapp
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Webapp : http://' ~ vps_hermes_webapp_host ~ ':' ~ vps_hermes_webapp_port ~ ' (depuis la maison, par le tunnel).'
+         if (vps_hermes_webapp_host == '127.0.0.1' or vps_hermes_webapp_password_set | bool) else
+         'Webapp EN ATTENTE : aucun mot de passe. Le définir une fois (ssh -t ... sudo -iu ' ~ vps_hermes_user
+         ~ ' hermes webapp password), puis relancer le playbook ou : sudo systemctl restart hermes-gateway' }}

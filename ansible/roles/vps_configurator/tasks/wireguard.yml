@@ -66,3 +66,36 @@
     msg: >-
       Tunnel wg0 établi avec la Freebox ({{ vault_wireguard_address }}), liste blanche :
       {{ vault_wireguard_whitelist | default([]) | map(attribute='name') | join(', ') or 'vide' }}
+
+# --- Clé SSH de l'agent IA du VPS (compte hermes), seulement si un hôte lui est ouvert.
+# La clé privée ne quitte jamais le VPS ; la clé publique est à installer sur l'hôte visé,
+# dans un compte dédié, sans sudo, avec from="<adresse tunnel du VPS>".
+- name: Create the SSH folder of the VPS agent
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.ssh"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+
+- name: Create the SSH key of the VPS agent
+  ansible.builtin.command:
+    cmd: ssh-keygen -q -t ed25519 -N "" -C "{{ vps_hermes_user }}@{{ inventory_hostname }}" -f {{ vps_hermes_home }}/.ssh/id_ed25519
+    creates: "{{ vps_hermes_home }}/.ssh/id_ed25519"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+
+- name: Read the public key of the VPS agent
+  ansible.builtin.slurp:
+    src: "{{ vps_hermes_home }}/.ssh/id_ed25519.pub"
+  register: vps_wireguard_agent_pubkey
+  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+
+- name: Show the public key to install on the allowed hosts
+  ansible.builtin.debug:
+    msg: >-
+      from="{{ vault_wireguard_address.split('/') | first }}",restrict,pty
+      {{ vps_wireguard_agent_pubkey.content | b64decode | trim }}
+  when: vps_wireguard_agent_pubkey.content is defined
