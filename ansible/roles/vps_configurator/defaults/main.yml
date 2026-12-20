@@ -180,6 +180,9 @@ vps_health_mem_alert_pct: 10 # mémoire disponible en dessous de ce %
 vps_health_swap_alert_pct: 50
 vps_health_backup_max_age_h: 27 # sauvegarde nocturne + marge
 vps_health_reboot_alert_days: 7 # avant : simple mention dans le rapport quotidien
+# Tunnel : avec PersistentKeepalive = 25, l'échange avec la Freebox se renouvelle toutes les
+# ~2 min ; au-delà de 5 min sans échange, la Freebox ne répond plus (même si le service est actif)
+vps_health_wg_handshake_max_s: 300
 # Rapport quotidien (un seul appel au modèle par jour) et alertes (aucun appel au modèle)
 vps_health_timezone: Europe/Paris
 vps_health_daily_schedule: "0 8 * * *"
@@ -192,12 +195,13 @@ vps_health_report_model: "{{ (vps_ollama_models | first) if (vps_ollama_enabled 
 vps_health_report_timeout: 900 # secondes : un modèle 4B sur CPU ARM est lent, et c'est sans importance ici
 vps_health_report_prompt: >-
   Tu es l'administrateur système de ce VPS. Rédige en français un rapport de santé pour
-  Telegram à partir des données JSON ci-dessous. Règles strictes : 8 lignes maximum, texte brut
+  Telegram à partir des données JSON ci-dessous. Règles strictes : 9 lignes maximum, texte brut
   avec des emojis, pas de titres Markdown. Ligne 1 : verdict (✅ tout va bien / ⚠️ à surveiller /
   ❌ problème) ; « ❌ » seulement si la liste « problems » n'est pas vide, « ⚠️ » si « notes »
   contient quelque chose. Si « problems » n'est pas vide, détaille chaque problème avec l'action
   conseillée. Puis une ligne chacun : disque, mémoire, sauvegarde (heure), sécurité (IP bannies
-  par fail2ban, tentatives SSH sur 24 h), mises à jour et redémarrage (« reboot_required »).
+  par fail2ban, tentatives SSH sur 24 h), tunnel WireGuard (« wireguard » : dernier échange en
+  secondes), mises à jour et redémarrage (« reboot_required »).
   Recopie les valeurs telles quelles, n'invente rien, ne calcule rien, ne te contredis pas.
 vps_health_cron_jobs:
   - name: vps-health-daily

@@ -13,6 +13,7 @@ THRESHOLDS = {
     "swap_used_pct": {{ vps_health_swap_alert_pct }},
     "backup_max_age_h": {{ vps_health_backup_max_age_h }},
     "reboot_pending_days": {{ vps_health_reboot_alert_days }},
+    "wg_handshake_max_s": {{ vps_health_wg_handshake_max_s }},
 }
 
 
@@ -117,6 +118,26 @@ _, out, _ = run(["journalctl", "-u", "ssh", "--since", "-24h", "--no-pager", "-o
 f2b["ssh_failed_attempts_24h"] = len(re.findall(r"Invalid user|Failed password|Connection closed by (?:authenticating|invalid) user", out))
 state["fail2ban"] = f2b
 
+{% if vps_wireguard_enabled | default(false) | bool %}
+# --- Tunnel WireGuard vers la Freebox (wg show exige root : l'agent lit ce résumé à la place).
+# Aucune clé ni adresse de la Freebox dans l'état : seulement l'âge du dernier échange et les volumes.
+wg = {"interface": "wg0"}
+rc, out, err = run(["wg", "show", "wg0", "dump"])
+if rc == 0 and len(out.splitlines()) >= 2:
+    peer = out.splitlines()[1].split("\t")  # clé, psk, endpoint, allowed_ips, handshake, rx, tx, keepalive
+    hs = int(peer[4])
+    wg["handshake_age_s"] = int(now - hs) if hs else None
+    wg["allowed_ips"] = peer[3]
+    wg["rx_mb"], wg["tx_mb"] = round(int(peer[5]) / 1e6, 2), round(int(peer[6]) / 1e6, 2)
+    if not hs or now - hs > THRESHOLDS["wg_handshake_max_s"]:
+        problems.append("Tunnel WireGuard : pas d'échange avec la Freebox depuis "
+                        + (f"{round((now - hs) / 60)} min" if hs else "le démarrage"))
+else:
+    wg["error"] = err or "interface absente"
+    problems.append(f"Tunnel WireGuard indisponible ({wg['error']})")
+state["wireguard"] = wg
+
+{% endif %}
 # --- Mises à jour et redémarrage
 rc, _, err = run(["/usr/lib/update-notifier/apt-check"], timeout=120)
 if rc == 0 and ";" in err:
