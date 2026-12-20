@@ -194,15 +194,12 @@ vps_health_deliver: telegram # canal par défaut (TELEGRAM_HOME_CHANNEL)
 vps_health_report_model: "{{ (vps_ollama_models | first) if (vps_ollama_enabled | default(false) | bool) else '' }}"
 vps_health_report_timeout: 900 # secondes : un modèle 4B sur CPU ARM est lent, et c'est sans importance ici
 vps_health_report_prompt: >-
-  Tu es l'administrateur système de ce VPS. Rédige en français un rapport de santé pour
-  Telegram à partir des données JSON ci-dessous. Règles strictes : 9 lignes maximum, texte brut
-  avec des emojis, pas de titres Markdown. Ligne 1 : verdict (✅ tout va bien / ⚠️ à surveiller /
-  ❌ problème) ; « ❌ » seulement si la liste « problems » n'est pas vide, « ⚠️ » si « notes »
-  contient quelque chose. Si « problems » n'est pas vide, détaille chaque problème avec l'action
-  conseillée. Puis une ligne chacun : disque, mémoire, sauvegarde (heure), sécurité (IP bannies
-  par fail2ban, tentatives SSH sur 24 h), tunnel WireGuard (« wireguard » : dernier échange en
-  secondes), mises à jour et redémarrage (« reboot_required »).
-  Recopie les valeurs telles quelles, n'invente rien, ne calcule rien, ne te contredis pas.
+  Tu es l'administrateur système de ce VPS. Mets en forme pour Telegram, en français, les faits
+  ci-dessous. Texte brut avec un emoji par ligne, pas de Markdown, 9 lignes maximum. Ligne 1 : le
+  verdict tel quel. Si des problèmes sont listés, une ligne par problème avec l'action conseillée.
+  Puis une ligne par fait, dans l'ordre (disque, mémoire, sauvegarde, sécurité, tunnel WireGuard,
+  mises à jour). Garde chaque chiffre, date et durée exactement comme écrits ; tu peux raccourcir
+  les phrases mais n'ajoute rien, ne calcule rien, n'invente rien.
 vps_health_cron_jobs:
   - name: vps-health-daily
     schedule: "{{ vps_health_daily_schedule }}"

@@ -2,6 +2,10 @@
 # --no-agent : Hermes ne fait que livrer la sortie sur Telegram. Le texte est rédigé par le
 # modèle LOCAL (Ollama, gratuit, données qui ne quittent pas la VM), appelé directement avec un
 # prompt court : pas d'agent, pas d'API payante. Si Ollama ne répond pas, on envoie un résumé brut.
+#
+# Python calcule et rédige les faits (dates, durées, totaux) ; le modèle ne fait que la mise en
+# forme. Le premier rapport, nourri au JSON brut, confondait la prochaine sauvegarde avec la
+# dernière et les IP bannies « en ce moment » avec le total : un petit modèle interprète mal.
 import json, time, urllib.request
 from datetime import datetime
 
@@ -11,19 +15,62 @@ MODEL = "{{ vps_health_report_model }}"
 PROMPT = {{ vps_health_report_prompt | to_json }}
 
 
+def fr(x):
+    """Nombre à la française : 3.3 -> « 3,3 »."""
+    return str(x).replace(".", ",")
+
+
+def ago(hours):
+    return f"il y a {round(hours * 60)} min" if hours < 1 else f"il y a {fr(round(hours, 1))} h"
+
+
+def facts(state):
+    """Les faits du rapport, déjà rédigés : une liste de (thème, phrase)."""
+    d, m, b, f = state["disk"], state["memory"], state["backup"], state["fail2ban"]
+    out = []
+
+    out.append(("disque", f"{fr(d['used_pct'])} % utilisé ({fr(d['used_gb'])} Go sur {fr(d['total_gb'])} Go)"))
+    out.append(("mémoire", f"{fr(round(m['available_mb'] / 1024, 1))} Go disponibles sur "
+                           f"{fr(round(m['total_mb'] / 1024, 1))} Go ({fr(m['available_pct'])} %), "
+                           f"swap utilisé {fr(m['swap_used_pct'])} %"))
+
+    last = b.get("last_success") or {}
+    if "epoch" in last:
+        size = f", {fr(round(last['bytes'] / 1e6, 1))} Mo envoyés au bucket" if "bytes" in last else ""
+        when = datetime.fromtimestamp(last["epoch"]).strftime("%d/%m à %H:%M")
+        age_h = b.get("last_success_age_h", (time.time() - last["epoch"]) / 3600)
+        out.append(("sauvegarde", f"dernière réussie le {when} ({ago(age_h)}){size}"))
+    elif last.get("systemd_exit"):
+        out.append(("sauvegarde", f"dernière réussie : {last['systemd_exit']}"))
+    else:
+        out.append(("sauvegarde", "aucune sauvegarde réussie connue"))
+
+    out.append(("sécurité", f"{f.get('total_banned', 0)} IP bannies par fail2ban depuis son démarrage "
+                            f"({f.get('currently_banned', 0)} en ce moment), "
+                            f"{f.get('ssh_failed_attempts_24h', 0)} tentatives SSH refusées sur 24 h"))
+
+    wg = state.get("wireguard")
+    if wg:
+        age = wg.get("handshake_age_s")
+        out.append(("tunnel WireGuard", "aucun échange avec la Freebox" if age is None else
+                    f"dernier échange avec la Freebox {'il y a ' + str(age) + ' s' if age < 120 else ago(age / 3600)}"))
+
+    u = state.get("updates", {})
+    pending = u.get("pending", 0)
+    maj = "aucune mise à jour en attente" if not pending else f"{pending} mise(s) à jour en attente dont {u.get('security', 0)} de sécurité"
+    out.append(("mises à jour", maj + ", redémarrage " + ("requis" if state.get("reboot_required") else "non requis")))
+    return out
+
+
+def verdict(state):
+    p, n = state["problems"], state.get("notes", [])
+    head = f"❌ {len(p)} problème(s)" if p else ("⚠️ à surveiller" if n else "✅ tout va bien")
+    return [head] + [f"• {x}" for x in p] + [f"ℹ️ {x}" for x in n]
+
+
 def raw_summary(state):
     """Résumé sans modèle : toujours exact, utilisé si Ollama est absent ou en échec."""
-    p, d, m, b, f = state["problems"], state["disk"], state["memory"], state["backup"], state["fail2ban"]
-    last = b.get("last_success") or {}
-    when = datetime.fromtimestamp(last["epoch"]).strftime("%d/%m %H:%M") if "epoch" in last else last.get("systemd_exit", "aucune")
-    lines = [("❌ " + str(len(p)) + " problème(s)") if p else "✅ VPS : tout va bien"]
-    lines += [f"• {x}" for x in p]
-    lines += [f"💾 Disque : {d['used_pct']} % ({d['used_gb']}/{d['total_gb']} Go)",
-              f"🧠 RAM dispo : {m['available_pct']} %, swap : {m['swap_used_pct']} %",
-              f"📦 Sauvegarde : {when}",
-              f"🛡️ fail2ban : {f.get('currently_banned')} IP bannie(s), {f.get('ssh_failed_attempts_24h')} tentatives SSH / 24 h"]
-    lines += [f"ℹ️ {x}" for x in state.get("notes", [])]
-    return "\n".join(lines)
+    return "\n".join(verdict(state) + [f"{k[0].upper() + k[1:]} : {v}" for k, v in facts(state)])
 
 
 try:
@@ -32,13 +79,20 @@ try:
 except (OSError, ValueError) as exc:
     print(f"❌ Rapport VPS impossible : {STATE} illisible ({exc.__class__.__name__}). La collecte vps-health ne tourne plus ?")
     raise SystemExit(0)
-state["data_age_minutes"] = round((time.time() - datetime.fromisoformat(state["collected_at"]).timestamp()) / 60)
+
+age_min = round((time.time() - datetime.fromisoformat(state["collected_at"]).timestamp()) / 60)
+if age_min > 30:
+    state.setdefault("problems", []).append(f"données de surveillance vieilles de {age_min} min : la collecte ne tourne plus ?")
 
 text = None
 if MODEL:
     try:
+        brief = "\n".join(["Verdict : " + verdict(state)[0]]
+                          + [f"Problème : {x}" for x in state["problems"]]
+                          + [f"Note : {x}" for x in state.get("notes", [])]
+                          + [f"{k} : {v}" for k, v in facts(state)])
         body = {"model": MODEL, "stream": False, "options": {"temperature": 0.2},
-                "messages": [{"role": "user", "content": PROMPT + "\n\nDonnées (JSON) :\n" + json.dumps(state, ensure_ascii=False)}]}
+                "messages": [{"role": "user", "content": PROMPT + "\n\nFaits :\n" + brief}]}
         req = urllib.request.Request(OLLAMA, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         text = json.load(urllib.request.urlopen(req, timeout={{ vps_health_report_timeout }}))["message"]["content"].strip()
     except Exception as exc:  # Ollama arrêté, délai dépassé...
