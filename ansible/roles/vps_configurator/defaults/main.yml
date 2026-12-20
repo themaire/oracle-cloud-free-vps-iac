@@ -246,6 +246,19 @@ vps_wireguard_allowed_ips:
 vps_wireguard_inbound_ports:
   - 22 # SSH
   - 9120 # Webapp Hermes
+# Compte SSH de l'agent (compte hermes) sur les hôtes `agent_vps: true` de la liste blanche, sauf
+# `ssh_user:` dans l'entrée. Compte dédié sur la machine visée : sans sudo, hors groupe docker, clé
+# limitée par from="<adresse du VPS dans le tunnel>",restrict,pty. Sans cette config, l'agent
+# devinait des comptes (ubuntu, root, admin, pi) : risque de bannissement par le fail2ban du Pi.
+vps_wireguard_agent_ssh_user: hermes-vps
+vps_wireguard_agent_hosts: >-
+  {{ vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list }}
+vps_wireguard_agent_hosts_instruction: >-
+  Machines de la maison joignables par SSH (tunnel WireGuard) :
+  {{ vps_wireguard_agent_hosts | map(attribute='name') | map('regex_replace', '^', 'ssh ') | join(', ') }}.
+  Ces alias de ~/.ssh/config donnent déjà le bon compte (dédié, sans sudo) et la clé. Utilise
+  toujours ces alias, n'essaie jamais d'autre compte ni de mot de passe : plusieurs échecs font
+  bannir le VPS. Si une commande est refusée, dis-le au lieu de chercher à contourner.
 
 # === Webapp Hermes (hermes_webapp.yml) ===
 # Adresse d'écoute : celle du VPS dans le tunnel WireGuard s'il existe, sinon 127.0.0.1

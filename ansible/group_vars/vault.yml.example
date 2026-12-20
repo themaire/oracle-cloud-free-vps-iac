@@ -36,3 +36,4 @@ vault_wireguard_whitelist:
     host: 192.168.1.50
     ports: [22]
     agent_vps: false
+    # ssh_user: hermes-vps  # compte de l agent sur cet hôte (agent_vps: true), défaut du rôle : hermes-vps

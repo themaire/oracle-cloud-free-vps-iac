@@ -57,9 +57,10 @@
     cmd: wg show wg0 latest-handshakes
   register: vps_wireguard_hs
   changed_when: false
+  check_mode: false # lecture seule : à exécuter aussi en --check
   retries: 12
   delay: 5
-  until: (vps_wireguard_hs.stdout.split() | last | int) > 0
+  until: (vps_wireguard_hs.stdout.split() | last | default(0) | int) > 0
 
 - name: Show the tunnel state
   ansible.builtin.debug:
@@ -77,7 +78,7 @@
     owner: "{{ vps_hermes_user }}"
     group: "{{ vps_hermes_user }}"
     mode: '0700'
-  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+  when: vps_wireguard_agent_hosts | length > 0
 
 - name: Create the SSH key of the VPS agent
   ansible.builtin.command:
@@ -85,13 +86,47 @@
     creates: "{{ vps_hermes_home }}/.ssh/id_ed25519"
   become: true
   become_user: "{{ vps_hermes_user }}"
-  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+  when: vps_wireguard_agent_hosts | length > 0
 
 - name: Read the public key of the VPS agent
   ansible.builtin.slurp:
     src: "{{ vps_hermes_home }}/.ssh/id_ed25519.pub"
   register: vps_wireguard_agent_pubkey
-  when: vault_wireguard_whitelist | default([]) | selectattr('agent_vps', 'defined') | selectattr('agent_vps') | list | length > 0
+  when: vps_wireguard_agent_hosts | length > 0
+
+- name: Write the SSH aliases of the agent (managed block in ~/.ssh/config)
+  ansible.builtin.blockinfile:
+    path: "{{ vps_hermes_home }}/.ssh/config"
+    create: true
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+    marker: "# {mark} hôtes de la liste blanche WireGuard (gérés par Ansible)"
+    block: |
+      {% for h in vps_wireguard_agent_hosts %}
+      Host {{ h.name }}
+          HostName {{ h.host }}
+          User {{ h.ssh_user | default(vps_wireguard_agent_ssh_user) }}
+          Port {{ h.ssh_port | default(22) }}
+          IdentityFile ~/.ssh/id_ed25519
+          IdentitiesOnly yes
+          BatchMode yes
+          ConnectTimeout 10
+          StrictHostKeyChecking accept-new
+      {% endfor %}
+  when: vps_wireguard_agent_hosts | length > 0
+
+- name: Tell the agent which home machines it may reach (managed block in SOUL.md)
+  ansible.builtin.blockinfile:
+    path: "{{ vps_hermes_home }}/.hermes/SOUL.md"
+    create: true
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+    insertafter: "<!-- END langue"
+    marker: "<!-- {mark} machines de la maison (gérée par Ansible) -->"
+    block: "{{ vps_wireguard_agent_hosts_instruction }}"
+  when: vps_wireguard_agent_hosts | length > 0
 
 - name: Show the public key to install on the allowed hosts
   ansible.builtin.debug:
