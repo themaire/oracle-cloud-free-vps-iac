@@ -121,6 +121,44 @@
   when: vps_hermes_model_stamp is changed
   notify: Restart hermes gateway
 
+# Langue : Hermes n'a pas de réglage global (il suit la langue de l'utilisateur, ce que les
+# petits modèles locaux font mal). Consigne en tête de SOUL.md, dans un bloc géré : le reste du
+# fichier (personnalité écrite par l'utilisateur ou par Hermes) n'est jamais touché.
+- name: Ask Hermes to answer in the chosen language (managed block in SOUL.md)
+  ansible.builtin.blockinfile:
+    path: "{{ vps_hermes_home }}/.hermes/SOUL.md"
+    create: true
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+    insertbefore: BOF
+    marker: "<!-- {mark} langue (gérée par Ansible) -->"
+    block: "{{ vps_hermes_language_instruction }}"
+  when: vps_hermes_language_instruction | length > 0
+
+- name: Read the speech-to-text language
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config get --json stt.language"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  register: vps_hermes_stt_language
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Set the speech-to-text language (voice messages)
+  ansible.builtin.command:
+    cmd: "{{ vps_hermes_home }}/.local/bin/hermes config set stt.language {{ vps_hermes_language }}"
+  become: true
+  become_user: "{{ vps_hermes_user }}"
+  environment:
+    HOME: "{{ vps_hermes_home }}"
+  when: vps_hermes_stt_language.rc != 0 or (vps_hermes_stt_language.stdout | from_json) != vps_hermes_language
+  changed_when: true
+  notify: Restart hermes gateway
+
 # La doc donne `hermes gateway` (premier plan) et le docker-compose officiel `gateway run` :
 # on lit l'aide pour choisir la bonne sous-commande au lieu de deviner.
 - name: Read the gateway help

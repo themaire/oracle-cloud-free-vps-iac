@@ -127,6 +127,11 @@ vps_hermes_install_url: "https://hermesagent.com/install.sh"
 vps_hermes_install_flags: "--non-interactive --skip-browser --skip-computer-use --no-gateway-service"
 # Modèle par défaut (format fournisseur/modèle, voir `hermes model`)
 vps_hermes_model: "anthropic/claude-sonnet-5.5"
+# Langue de Hermes : transcription des messages vocaux (code BCP-47) et consigne de réponse
+vps_hermes_language: fr
+vps_hermes_language_instruction: >-
+  Réponds toujours en français, quelle que soit la langue de ces instructions,
+  sauf si l'utilisateur te demande explicitement une autre langue.
 # Variables secrètes écrites dans ~/.hermes/.env (clés API, token Telegram...).
 # À définir dans le vault : vault_hermes_env (dictionnaire NOM: valeur).
 vps_hermes_env: {}
