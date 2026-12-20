@@ -215,7 +215,10 @@ vps_ollama_keep_alive: "-1" # -1 = modèle jamais déchargé (pas de rechargemen
 vps_ollama_preload: true # charge le premier modèle dès le démarrage du service
 vps_ollama_max_loaded_models: 1 # un seul modèle en RAM à la fois
 vps_ollama_num_parallel: 1 # une requête à la fois : pas de cache de contexte dupliqué
-vps_ollama_context_length: 8192 # suffit pour un prompt court (rapport de santé, résumé)
+# 64K = minimum exigé par Hermes pour un modèle d'agent (Webapp, /model). Mesuré avec Gemma 4
+# e4b QAT et cache q8_0 : 6,71 Go chargé (contre 6,17 Go à 8K), grâce à l'attention à fenêtre
+# glissante. Une seule valeur pour tous : un num_ctx différent forcerait Ollama à recharger.
+vps_ollama_context_length: 65536
 vps_ollama_flash_attention: true # attention économe en mémoire (requis pour le cache q8_0)
 vps_ollama_kv_cache_type: q8_0 # cache de contexte 2 fois plus petit qu'en f16
 vps_ollama_nice: 10 # Ollama passe après Hermes et SSH

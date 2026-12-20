@@ -61,19 +61,47 @@
       Environment="OLLAMA_FLASH_ATTENTION={{ '1' if vps_ollama_flash_attention | bool else '0' }}"
       Environment="OLLAMA_KV_CACHE_TYPE={{ vps_ollama_kv_cache_type }}"
       Nice={{ vps_ollama_nice }}
-      {% if vps_ollama_preload | bool and vps_ollama_models | length > 0 %}
-      # Préchargement : modèle en RAM avant la première requête (« - » : un échec ne bloque pas)
-      ExecStartPost=-/usr/local/lib/ollama-preload
-      {% endif %}
     mode: '0644'
   register: vps_ollama_override
+
+# Préchargement dans un service séparé : charger 6 à 7 Go depuis le disque peut dépasser le
+# délai de démarrage de systemd (90 s) s'il est fait pendant le démarrage d'Ollama.
+- name: Install the preload service (loads the model after Ollama has started)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ollama-preload.service
+    content: |
+      # Managed by Ansible (vps_configurator, ollama.yml)
+      [Unit]
+      Description=Préchargement du modèle Ollama en mémoire
+      After=ollama.service
+      Requires=ollama.service
+      PartOf=ollama.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/lib/ollama-preload
+      TimeoutStartSec=15min
+
+      [Install]
+      WantedBy=ollama.service
+    mode: '0644'
+  register: vps_ollama_preload_unit
 
 - name: Start Ollama with this configuration
   ansible.builtin.systemd:
     name: ollama
     enabled: true
     state: "{{ 'restarted' if (vps_ollama_override is changed or vps_ollama_preload_script is changed) else 'started' }}"
-    daemon_reload: "{{ vps_ollama_override is changed }}"
+    daemon_reload: "{{ vps_ollama_override is changed or vps_ollama_preload_unit is changed }}"
+
+- name: Enable and run the preload service (without waiting for the model to load)
+  ansible.builtin.systemd:
+    name: ollama-preload
+    enabled: true
+    state: started
+    no_block: true
+  when: vps_ollama_preload | bool and vps_ollama_models | length > 0
 
 - name: Wait for the Ollama API
   ansible.builtin.uri:
