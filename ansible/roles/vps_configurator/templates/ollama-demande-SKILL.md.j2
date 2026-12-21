@@ -1,0 +1,44 @@
+---
+name: {{ vps_hermes_ollama_tool_skill_name }}
+description: Faire traiter un texte par le modèle local, sans l'agent.
+version: 1.0.0
+author: Généré par Ansible (rôle vps_configurator)
+metadata:
+  hermes:
+    tags: [ollama, modele-local, resume, script]
+    category: {{ vps_hermes_ollama_tool_skill_category }}
+---
+<!-- Géré par Ansible : réécrit à chaque déploiement, ne pas modifier ici (les changements seraient perdus). -->
+
+# Demander au modèle local (Ollama), sans surcouche
+
+## When to Use
+
+- Une analyse simple sur un texte qu'on a déjà : résumer, trier, reformuler, classer,
+  extraire. Surtout dans un script ou une tâche planifiée `--no-agent`.
+- Quand Nicolas veut que les données restent sur le VPS (rien n'est envoyé à OpenRouter).
+- Pas pour une tâche qui demande des outils (web, fichiers, terminal) : le modèle n'en a pas.
+
+## Utilisation
+
+```bash
+python3 -I ~/.hermes/scripts/ollama_demande.py "consigne système" "message"
+commande | python3 -I ~/.hermes/scripts/ollama_demande.py "consigne système"
+python3 -I ~/.hermes/scripts/ollama_demande.py --modele <nom> --delai 600 "consigne" -
+```
+
+- 1er paramètre : un petit prompt système (rôle, tâche, format, « n'invente rien »).
+- 2e paramètre : le texte à traiter ; absent ou `-` : lu sur l'entrée standard.
+- Sortie : la réponse seule. En cas d'échec : code 1 et `ERREUR : …` sur la sortie d'erreur.
+
+## Bon à savoir
+
+- Modèle par défaut : `{{ vps_hermes_ollama_tool_model }}` sur `http://{{ vps_ollama_bind }}`,
+  processeur ARM sans carte graphique : environ 4 à 5 tokens/s. Compter 1 à 5 minutes, et
+  garder le message court (quelques milliers de mots au plus).
+- Bien plus rapide que de passer par l'agent avec ce modèle : un résumé de 6 articles prend
+  1 min 30 en direct, contre plus de 20 min via l'agent (prompt système et outils à lire).
+- Réflexion coupée (`think: false`), contexte laissé au réglage du serveur Ollama (le
+  changer forcerait un rechargement du modèle).
+- Dans un script Python, l'appeler par `subprocess` avec `sys.executable -I`, et prévoir
+  une sortie de secours (texte brut) si le code de retour n'est pas 0.

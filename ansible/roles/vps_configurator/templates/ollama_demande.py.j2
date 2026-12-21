@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# Managed by Ansible (vps_configurator, hermes_ollama.yml) : ne pas modifier ici.
+"""Poser une question au modèle local (Ollama), sans passer par l'agent Hermes.
+
+    ollama_demande.py "consigne système" "message"
+    commande | ollama_demande.py "consigne système"        (message lu sur l'entrée)
+    ollama_demande.py --modele <nom> "consigne" -           (- = entrée standard)
+
+Affiche la réponse seule. Code 0 si tout va bien ; code 1 et une ligne
+« ERREUR : … » sur la sortie d'erreur sinon (Ollama arrêté, délai dépassé…),
+pour que l'appelant puisse se rabattre sur autre chose.
+
+Pas d'outils, pas de prompt système de Hermes : juste la consigne et le message.
+Réflexion du modèle coupée (think: false) et contexte laissé au réglage du
+serveur Ollama, pour ne pas forcer un rechargement du modèle.
+"""
+import argparse
+import json
+import sys
+import urllib.request
+
+OLLAMA = "http://{{ vps_ollama_bind }}/api/chat"
+MODELE = "{{ vps_hermes_ollama_tool_model }}"
+DELAI = {{ vps_hermes_ollama_tool_timeout | int }}
+
+
+def demander(consigne, message, modele=MODELE, delai=DELAI, temperature=0.2):
+    corps = {
+        "model": modele,
+        "stream": False,
+        "think": False,
+        "options": {"temperature": temperature},
+        "messages": [
+            {"role": "system", "content": consigne},
+            {"role": "user", "content": message},
+        ],
+    }
+    requete = urllib.request.Request(
+        OLLAMA, data=json.dumps(corps).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(requete, timeout=delai) as reponse:
+        return json.load(reponse)["message"]["content"].strip()
+
+
+def main():
+    p = argparse.ArgumentParser(description="Question directe au modèle local Ollama.")
+    p.add_argument("consigne", help="petit prompt système : le rôle et la tâche")
+    p.add_argument("message", nargs="?", default="-", help="le texte à traiter (- ou absent : entrée standard)")
+    p.add_argument("--modele", default=MODELE, help=f"modèle Ollama (défaut : {MODELE})")
+    p.add_argument("--delai", type=int, default=DELAI, help=f"délai maximum en secondes (défaut : {DELAI})")
+    a = p.parse_args()
+
+    message = sys.stdin.read() if a.message == "-" else a.message
+    if not message.strip():
+        print("ERREUR : message vide.", file=sys.stderr)
+        return 1
+    try:
+        print(demander(a.consigne, message, a.modele, a.delai))
+    except Exception as erreur:  # Ollama arrêté, délai dépassé, réponse inattendue…
+        print(f"ERREUR : modèle local indisponible ({erreur.__class__.__name__}: {erreur}).", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

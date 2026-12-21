@@ -1,0 +1,52 @@
+---
+# Appel direct du modèle local par Hermes, SANS l'agent : ollama_demande.py "consigne" "message".
+# Pour une rédaction ou une analyse simple (résumé, tri, reformulation), l'agent fait lire au
+# modèle son prompt système et ses outils (des dizaines de milliers de tokens) : sur CPU ARM,
+# 21 min contre 1 min 30 en direct pour le même résumé (mesuré le 2026-12-21).
+# Installe le script, sa skill, et un bloc dans SOUL.md pour que l'agent sache qu'il existe.
+
+- name: Create the Hermes scripts folder
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.hermes/scripts"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+
+- name: Install ollama_demande.py (direct call to the local model)
+  ansible.builtin.template:
+    src: ollama_demande.py.j2
+    dest: "{{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+
+- name: Create the folder of the ollama-demande skill
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.hermes/skills/{{ vps_hermes_ollama_tool_skill_category }}/{{ vps_hermes_ollama_tool_skill_name }}"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+
+- name: Install the ollama-demande skill
+  ansible.builtin.template:
+    src: ollama-demande-SKILL.md.j2
+    dest: "{{ vps_hermes_home }}/.hermes/skills/{{ vps_hermes_ollama_tool_skill_category }}/{{ vps_hermes_ollama_tool_skill_name }}/SKILL.md"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+
+# SOUL.md est lu en entier au début de chaque session (une session déjà ouverte garde l'ancien
+# prompt). Bloc géré, comme la langue et les machines de la maison : le reste n'est pas touché.
+- name: Tell the agent the local model tool exists (managed block in SOUL.md)
+  ansible.builtin.blockinfile:
+    path: "{{ vps_hermes_home }}/.hermes/SOUL.md"
+    create: true
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+    insertafter: "<!-- END langue"
+    marker: "<!-- {mark} modèle local (gérée par Ansible) -->"
+    block: "{{ vps_hermes_ollama_tool_instruction }}"
+  when: vps_hermes_ollama_tool_instruction | length > 0

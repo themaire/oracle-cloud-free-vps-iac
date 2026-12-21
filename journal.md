@@ -93,6 +93,17 @@ dans le [README](README.md) ; ce journal raconte le chemin.
   pour répondre à « les sites vont bien ? ». **Pas dans Ansible, par choix** : c'est de la
   personnalisation de Hermes, et `hermes backup` (le bucket) la restaure au besoin.
   `ansible_cron_sync.py` ne touche pas aux tâches créées à la main.
+- **La veille Korben, et une leçon sur le modèle local.** Nicolas demande à Hermes (modèle
+  gratuit) un résumé quotidien de korben.info. Une heure plus tard, rien ne marche : Hermes
+  lançait l'ancien `hermes-agent` (qui ignore la config, d'où un 404 sur un modèle disparu),
+  inventait des options, cherchait `/etc/cron.d` et a fini par changer le modèle de toute
+  l'instance. Refait proprement : un script lit le flux RSS (articles des dernières 24 h),
+  une tâche Hermes à 7 h l'envoie sur Telegram. Installée à la main, comme la veille des sites.
+- **L'idée de Nicolas : appeler Gemma sans l'agent.** Même résumé, même modèle : **21 min 27**
+  via l'agent Hermes (qui fait lire au modèle son prompt système et ses outils), **1 min 29**
+  en direct. D'où `ollama_demande.py "consigne" "message"`, **dans Ansible** cette fois
+  (outil de base) : le script, sa skill, et un bloc dans `SOUL.md` pour que l'agent sache
+  qu'il existe. La CI vérifie maintenant aussi le Python (ruff, erreurs réelles seulement).
 
 ---
 
@@ -128,6 +139,10 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 ## Leçons apprises
 
 - **Un petit modèle interprète mal** : lui donner des faits déjà rédigés, pas du JSON brut.
+- **Un petit modèle local s'appelle en direct, pas à travers l'agent** : l'agent lui fait
+  lire des dizaines de milliers de tokens avant le premier mot (21 min contre 1 min 30).
+- **Un modèle gratuit sait exécuter, pas diagnostiquer** : il invente des options sans les
+  tester. La mise en place se fait avec un modèle solide, la routine avec le gratuit.
 - **Vérifier que la surveillance voit vraiment quelque chose** : fail2ban tournait, mais ne
   voyait rien.
 - **Les limites du compte ne sont pas la limite gratuite** (en Pay As You Go, elles la
@@ -151,3 +166,4 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - [ ] Vérifier que Gemma génère bien les titres des sessions.
 - [ ] Trouver pourquoi la locale a changé après le redémarrage du 19 décembre.
 - [ ] Plus tard : l'état du Pi dans le rapport quotidien.
+- [ ] Vérifier le premier résumé Korben de 7 h (22 décembre) sur Telegram.
