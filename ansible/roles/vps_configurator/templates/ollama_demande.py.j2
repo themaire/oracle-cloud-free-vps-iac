@@ -10,6 +10,7 @@ Conversation suivie (l'historique est gardé entre deux appels) :
     ollama_demande.py --conversation louis "Parle comme Louis XIV." "Bonjour Sire"   (1er tour)
     ollama_demande.py --conversation louis "Et la suite ?"                           (tours suivants)
     ollama_demande.py --conversation louis --historique                             (relire)
+    ollama_demande.py --conversation louis --dernier                                (dernière réplique)
     ollama_demande.py --conversation louis --oublier                                (effacer)
     ollama_demande.py --conversations                                               (lister)
 
@@ -106,6 +107,11 @@ def conversation(a):
         os.remove(chemin(nom))
         return f"Conversation « {nom} » oubliée."
 
+    if a.dernier:
+        if not existante or not existante["messages"]:
+            raise Erreur(f"aucune réplique dans « {nom} ».")
+        return existante["messages"][-1]["content"]
+
     if a.historique:
         if existante is None:
             raise Erreur(f"aucune conversation « {nom} ».")
@@ -153,6 +159,7 @@ def main():
     p.add_argument("--conversation", metavar="NOM", help="garder l'historique sous ce nom entre deux appels")
     p.add_argument("--historique", action="store_true", help="afficher la conversation NOM")
     p.add_argument("--oublier", action="store_true", help="effacer la conversation NOM")
+    p.add_argument("--dernier", action="store_true", help="réafficher la dernière réplique du modèle dans NOM")
     p.add_argument("--conversations", action="store_true", help="lister les conversations gardées")
     p.add_argument("--modele", default=MODELE, help=f"modèle Ollama (défaut : {MODELE})")
     p.add_argument("--delai", type=int, default=DELAI, help=f"délai maximum en secondes (défaut : {DELAI})")
@@ -161,8 +168,8 @@ def main():
     try:
         if len(a.textes) > 2:
             raise Erreur("trop de paramètres : consigne et message au plus (mettre chacun entre guillemets).")
-        if (a.historique or a.oublier) and not a.conversation:
-            raise Erreur("--historique et --oublier demandent --conversation NOM.")
+        if (a.historique or a.oublier or a.dernier) and not a.conversation:
+            raise Erreur("--historique, --oublier et --dernier demandent --conversation NOM.")
         if a.conversations:
             print(lister())
         elif a.conversation:

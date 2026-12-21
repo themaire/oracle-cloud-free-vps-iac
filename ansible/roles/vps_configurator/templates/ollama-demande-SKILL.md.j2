@@ -1,7 +1,7 @@
 ---
 name: {{ vps_hermes_ollama_tool_skill_name }}
 description: Faire traiter un texte par le modèle local, sans l'agent.
-version: 2.0.0
+version: 2.1.0
 author: Généré par Ansible (rôle vps_configurator)
 metadata:
   hermes:
@@ -21,11 +21,19 @@ metadata:
 - Quand Nicolas veut que les données restent sur le VPS (rien n'est envoyé à OpenRouter).
 - Pas pour une tâche qui demande des outils (web, fichiers, terminal) : le modèle n'en a pas.
 
+## Comment le lancer
+
+- Toujours avec l'outil **terminal**, avec un délai (timeout) d'au moins **900 secondes** :
+  une réponse prend 1 à 3 minutes, parfois plus quand la conversation s'allonge.
+- Toujours avec le **chemin complet** `{{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py`
+  (dans Python, `subprocess` ne remplace pas `~` par le dossier personnel).
+- Mettre chaque texte entre apostrophes simples ; une apostrophe dans le texte s'écrit `'\''`.
+
 ## Question unique (aucune mémoire)
 
 ```bash
-python3 -I ~/.hermes/scripts/ollama_demande.py "consigne système" "message"
-commande | python3 -I ~/.hermes/scripts/ollama_demande.py "consigne système"
+python3 -I {{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py 'consigne système' 'message'
+commande | python3 -I {{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py 'consigne système'
 ```
 
 - 1er paramètre : un petit prompt système (rôle, tâche, format, « n'invente rien »).
@@ -35,10 +43,11 @@ commande | python3 -I ~/.hermes/scripts/ollama_demande.py "consigne système"
 ## Conversation suivie (le modèle se souvient)
 
 ```bash
-S=~/.hermes/scripts/ollama_demande.py
+S={{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py
 python3 -I $S --conversation louis "Tu es Louis XIV, à Versailles, en 1680." "Bonjour Sire."  # 1er tour
 python3 -I $S --conversation louis "Je viens de l'an 2026."   # tours suivants : le message SEUL
 python3 -I $S --conversation louis --historique               # relire toute la scène
+python3 -I $S --conversation louis --dernier                  # réafficher la dernière réplique
 python3 -I $S --conversation louis --oublier                  # recommencer à zéro
 python3 -I $S --conversations                                 # lister les conversations
 ```
@@ -53,7 +62,9 @@ le renvoie au modèle à chaque tour. Toi, tu n'as rien à concaténer ni à ré
 2. Chaque fois que Nicolas s'adresse au personnage, lance le script avec son message
    **mot pour mot**, entre apostrophes simples si possible (le texte peut contenir des
    guillemets). Ne passe la consigne qu'au tout premier tour.
-3. Montre la réponse **telle quelle**, sans la reformuler ni la résumer.
+3. Montre la réponse **telle quelle** : copie la sortie du terminal sans changer un mot,
+   ni la reformuler, ni la résumer. Pour la réafficher plus tard, utilise `--dernier`
+   plutôt que ta mémoire.
 4. Si le script renvoie `ERREUR`, dis-le avec son message. Ne remplace pas la réponse
    manquante par une réponse inventée.
 5. Plusieurs scènes à la fois : un nom de conversation par scène.
