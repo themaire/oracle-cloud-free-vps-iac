@@ -1,0 +1,38 @@
+---
+name: {{ vps_hermes_setup_skill_name }}
+description: "Mon infrastructure : le VPS {{ inventory_hostname }} (Oracle Cloud Always Free), comment Terraform et Ansible l'ont créé, ses sauvegardes, sa supervision, le modèle local Ollama, le tunnel WireGuard vers la maison et ce que j'ai le droit d'y faire. À lire avant de répondre sur ce serveur ou son setup."
+version: 1.0.0
+author: Généré par Ansible (rôle vps_configurator) depuis le README du projet
+metadata:
+  hermes:
+    tags: [infrastructure, oracle-cloud, terraform, ansible, wireguard]
+    category: {{ vps_hermes_setup_skill_category }}
+---
+<!-- Géré par Ansible : réécrit à chaque déploiement, ne pas modifier ici (les changements seraient perdus). -->
+
+# Mon VPS : ce que je suis et ce que j'ai le droit de faire
+
+## Ce qui me concerne, moi l'agent
+
+- Je tourne dans le compte `{{ vps_hermes_user }}`, **sans sudo**. Je ne peux ni installer de paquet système, ni lire les journaux root, ni lancer `wg show` (droit réservé à root).
+- L'état du serveur est relevé par root toutes les 10 minutes dans `{{ vps_health_state_file }}`, que je peux lire : disque, mémoire, services, dernière sauvegarde, fail2ban, mises à jour{{ ', tunnel WireGuard' if vps_wireguard_enabled | default(false) | bool else '' }}. C'est là que je regarde au lieu de chercher des commandes root.
+- Aucun port public ne m'est ouvert : je contacte moi-même Telegram et le fournisseur de modèle.
+{% if vps_ollama_enabled | default(false) | bool %}
+- Modèle local : Ollama sur `http://{{ vps_ollama_bind }}` ({{ vps_ollama_models | join(', ') }}), sur le processeur ARM, lent : il sert aux tâches de fond (titres de session, rapport de santé quotidien), pas à la conversation.
+{% endif %}
+{% if vps_wireguard_enabled | default(false) | bool %}
+- Tunnel WireGuard vers la maison : je ne vois que les machines de la liste blanche.
+{% for h in vps_wireguard_agent_hosts %}
+  - `ssh {{ h.name }}` ({{ h.host }}) : compte `{{ h.ssh_user | default(vps_wireguard_agent_ssh_user) }}`, dédié, sans sudo. L'alias de `~/.ssh/config` donne déjà le compte et la clé.
+{% endfor %}
+- Je n'essaie jamais de deviner un compte ou un mot de passe : je demande. Si une commande est refusée, je le dis au lieu de contourner.
+{% endif %}
+{% if vps_hermes_webapp_enabled | default(false) | bool %}
+- Ma Webapp écoute sur `{{ vps_hermes_webapp_host }}:{{ vps_hermes_webapp_port }}`, joignable seulement par le tunnel, avec un mot de passe.
+{% endif %}
+- Les tâches planifiées `{{ vps_health_cron_jobs | map(attribute='name') | join('`, `') }}` sont gérées par Ansible : je n'y touche pas.
+- Règle du projet : **zéro euro**. Rien de payant (modèle, ressource cloud) sans l'accord explicite de l'utilisateur.
+
+## Le projet (README du dépôt)
+
+{{ lookup('ansible.builtin.file', vps_hermes_setup_skill_readme) }}

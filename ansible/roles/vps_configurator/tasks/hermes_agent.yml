@@ -136,6 +136,24 @@
     block: "{{ vps_hermes_language_instruction }}"
   when: vps_hermes_language_instruction | length > 0
 
+- name: Create the folder of the setup skill
+  ansible.builtin.file:
+    path: "{{ vps_hermes_home }}/.hermes/skills/{{ vps_hermes_setup_skill_category }}/{{ vps_hermes_setup_skill_name }}"
+    state: directory
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0700'
+  when: vps_hermes_setup_skill | bool
+
+- name: Install the setup skill (project README + what the agent may do)
+  ansible.builtin.template:
+    src: mon-vps-SKILL.md.j2
+    dest: "{{ vps_hermes_home }}/.hermes/skills/{{ vps_hermes_setup_skill_category }}/{{ vps_hermes_setup_skill_name }}/SKILL.md"
+    owner: "{{ vps_hermes_user }}"
+    group: "{{ vps_hermes_user }}"
+    mode: '0600'
+  when: vps_hermes_setup_skill | bool
+
 - name: Read the speech-to-text language
   ansible.builtin.command:
     cmd: "{{ vps_hermes_home }}/.local/bin/hermes config get --json stt.language"

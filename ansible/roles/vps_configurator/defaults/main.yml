@@ -146,6 +146,13 @@ vps_hermes_backup_dir: "{{ playbook_dir }}/../backups"
 # Nombre de sauvegardes gardées sur le poste
 vps_hermes_backup_keep: 7
 # Fichier du mot de passe du vault, pour chiffrer les sauvegardes (elles contiennent le .env et les conversations)
+# Skill « mon-vps » : le README du projet + ce qui concerne l'agent, réécrite à chaque déploiement.
+# La mémoire de Hermes (MEMORY.md 2 200 caractères, USER.md 1 375) est lue en entier à chaque
+# session et ne peut pas contenir le README ; une skill n'est lue que quand le sujet l'exige.
+vps_hermes_setup_skill: true
+vps_hermes_setup_skill_name: mon-vps
+vps_hermes_setup_skill_category: devops
+vps_hermes_setup_skill_readme: "{{ playbook_dir }}/../README.md"
 vps_hermes_backup_vault_password_file: "{{ lookup('ansible.builtin.env', 'VAULT_PASS_FILE') | default(playbook_dir ~ '/../vault_pass.txt', true) }}"
 # Restauration : chemin d'une sauvegarde précise, sinon la plus récente de vps_hermes_backup_dir
 vps_hermes_restore_file: ""

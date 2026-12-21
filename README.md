@@ -130,6 +130,7 @@ RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoi
 - `/var/lib/vps-health/state.json` : l'état collecté toutes les 10 min (`systemctl list-timers vps-health.timer`) ;
 - tâches planifiées de Hermes : `sudo -iu hermes hermes cron list` (`vps-health-daily` à 8 h, `vps-health-alert` toutes les 10 min, toutes deux en mode `--no-agent`) ;
 - modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`.
+- L'agent connaît son propre setup : Ansible installe une skill Hermes `mon-vps` (ce README + ce que l'agent a le droit de faire, générés à chaque déploiement). Sa mémoire (deux fichiers de 2 200 et 1 375 caractères, lus à chaque session) ne garde que l'essentiel et renvoie vers la skill, lue seulement quand le sujet l'exige. Sur les machines de la maison, il passe par des alias SSH (`ssh piserve`) au compte dédié, sans jamais deviner de compte.
 - Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
