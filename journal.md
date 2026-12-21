@@ -104,6 +104,13 @@ dans le [README](README.md) ; ce journal raconte le chemin.
   en direct. D'où `ollama_demande.py "consigne" "message"`, **dans Ansible** cette fois
   (outil de base) : le script, sa skill, et un bloc dans `SOUL.md` pour que l'agent sache
   qu'il existe. La CI vérifie maintenant aussi le Python (ruff, erreurs réelles seulement).
+- **Louis XIV au bout du fil.** Pour tester l'outil, Nicolas fait parler Louis XIV à Gemma.
+  Le premier tour est savoureux, mais à la relance l'agent (modèle gratuit) n'appelle plus
+  Gemma : il écrit lui-même la réplique… et joue le mauvais personnage. Idée de Nicolas :
+  que l'outil gère ses conversations. `ollama_demande.py --conversation <nom>` garde
+  l'historique dans un fichier et le renvoie à chaque tour ; l'agent ne fait plus que
+  transmettre (règle écrite dans la skill et dans `SOUL.md`). Le roi s'est souvenu du
+  « tur-fu » : 2 min 16, 0 €. L'exemple est dans le README.
 
 ---
 
@@ -141,6 +148,8 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - **Un petit modèle interprète mal** : lui donner des faits déjà rédigés, pas du JSON brut.
 - **Un petit modèle local s'appelle en direct, pas à travers l'agent** : l'agent lui fait
   lire des dizaines de milliers de tokens avant le premier mot (21 min contre 1 min 30).
+- **La mémoire se met dans l'outil, pas dans l'agent** : un modèle faible qui doit
+  « repasser l'historique » lui-même finit par improviser.
 - **Un modèle gratuit sait exécuter, pas diagnostiquer** : il invente des options sans les
   tester. La mise en place se fait avec un modèle solide, la routine avec le gratuit.
 - **Vérifier que la surveillance voit vraiment quelque chose** : fail2ban tournait, mais ne

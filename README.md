@@ -142,9 +142,50 @@ RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoi
 - tâches planifiées de Hermes : `sudo -iu hermes hermes cron list` (`vps-health-daily` à 8 h, `vps-health-alert` toutes les 10 min, toutes deux en mode `--no-agent`) ;
 - modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`.
 - L'agent connaît son propre setup : Ansible installe une skill Hermes `mon-vps` (ce README + ce que l'agent a le droit de faire, générés à chaque déploiement). Sa mémoire (deux fichiers de 2 200 et 1 375 caractères, lus à chaque session) ne garde que l'essentiel et renvoie vers la skill, lue seulement quand le sujet l'exige. Sur les machines de la maison, il passe par des alias SSH (`ssh piserve`) au compte dédié, sans jamais deviner de compte.
-- Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
+- Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local ne remplace pas le modèle de l'agent : il sert en appel direct (voir ci-dessous) et aux tâches annexes.
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
+
+## Le modèle local en direct (et il a de la conversation)
+
+Sur un processeur ARM sans carte graphique, faire travailler le modèle local **à travers
+l'agent** est un piège : l'agent lui fait d'abord lire son prompt système et la liste de
+ses outils, des dizaines de milliers de tokens. Mesuré pour le même résumé de 6 articles
+avec Gemma 4 : **21 min 27 via l'agent, 1 min 29 en appel direct.**
+
+Ansible installe donc un petit outil que l'agent (et tout script) peut appeler :
+
+```bash
+# question unique : une consigne, un texte
+ollama_demande.py "Résume en 3 points, en français." "$(cat article.txt)"
+
+# conversation suivie : le script garde l'historique entre deux appels
+ollama_demande.py --conversation louis "Parle comme Louis XIV." "Cher roi, ce soir grand banquet…"
+ollama_demande.py --conversation louis "Je viens de l'an 2026, du tur-fu comme disent les jeunes."
+ollama_demande.py --conversation louis --historique     # relire la scène
+```
+
+Exemple réel (extrait), au deuxième tour d'une conversation où un visiteur avait formulé
+une demande de banquet un peu trop familière :
+
+> *(Le Roi, qui était en train de contempler un point invisible dans le lointain, tourne
+> lentement son regard vers vous. Un léger sourire, à la fois amusé et souverain, étire ses
+> lèvres.)*
+>
+> **Le futur ?** *Ah !* Quel récit fascinant ! Vous venez d'un temps où les mots se sont
+> déchaînés en une telle cascade de jargon... *« Tur-fu »*... Ces termes sont étranges, mon
+> ami. Ils manquent de la noblesse du français que nous chérissons ici, sous le règne de la
+> Lumière. […] Montrez-moi donc la noblesse de votre cœur, même si votre époque est étrange.
+> Je vous observe.
+
+2 min 16 sur le VPS gratuit, 0 € d'API, et rien n'a quitté la machine. Le roi se souvient du
+premier échange parce que c'est le **script** qui garde l'historique, pas l'agent : quand
+l'agent (un modèle gratuit) devait le faire lui-même, il a fini par écrire la réplique du
+roi à sa place. D'où la règle donnée à l'agent dans la skill `ollama-demande` et dans
+`SOUL.md` : il transmet les messages mot pour mot, il ne joue jamais le personnage.
+
+Le même outil rédige le résumé matinal d'une veille de site (flux RSS des dernières 24 h →
+résumé par thème → Telegram), en tâche planifiée sans agent.
 
 ## Bon à savoir sur l'offre Always Free
 
