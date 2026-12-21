@@ -1,0 +1,10 @@
+# Description de TON setup, pour l'agent : copie ce fichier dans group_vars/vps/home.yml
+# (ignoré par git, pas besoin de vault : rien de secret ici, mais c'est personnel).
+#   cp group_vars/home.yml.example group_vars/vps/home.yml
+# Ces lignes sont ajoutées à la skill « mon-vps » de l'agent à chaque déploiement : il sait
+# ce qu'il trouvera sur les machines de la liste blanche, et ce qui lui est interdit.
+# Les secrets (clés WireGuard, clés API, liste blanche) restent dans le vault.
+vps_home_notes:
+  - "mon-serveur (192.168.1.50, Debian 12) : serveur de fichiers, y aller avec soin."
+  - "Lecture seule pour le compte de l'agent : /srv/partage (documents), /mnt/media (films)."
+  - "Interdit au compte de l'agent : /srv/sauvegardes, les dossiers personnels."

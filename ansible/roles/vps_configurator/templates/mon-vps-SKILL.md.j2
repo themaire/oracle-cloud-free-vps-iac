@@ -33,6 +33,14 @@ metadata:
 - Les tâches planifiées `{{ vps_health_cron_jobs | map(attribute='name') | join('`, `') }}` sont gérées par Ansible : je n'y touche pas.
 - Règle du projet : **zéro euro**. Rien de payant (modèle, ressource cloud) sans l'accord explicite de l'utilisateur.
 
+{% if vps_home_notes | length > 0 %}
+## La maison (setup de l'utilisateur)
+
+{% for note in vps_home_notes %}
+- {{ note }}
+{% endfor %}
+
+{% endif %}
 ## Le projet (README du dépôt)
 
 {{ lookup('ansible.builtin.file', vps_hermes_setup_skill_readme) }}

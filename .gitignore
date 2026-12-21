@@ -23,6 +23,9 @@ terraform.rc
 # Vaults (même chiffrés, ils ne quittent pas la machine)
 ansible/group_vars/*/vault.yml
 ansible/group_vars/vault.yml
+# Description de SON setup (maison, machines, partages) : pas secrète, mais personnelle.
+# Seul group_vars/home.yml.example est versionné.
+ansible/group_vars/*/home.yml
 .vault_pass*
 vault_pass*
 *vault_pass*.txt
@@ -38,6 +41,8 @@ ansible/.ansible/
 oci_config*
 
 # --- Divers ---
+# Notes de travail de Claude Code propres à cette installation (CLAUDE.md, lui, est versionné)
+CLAUDE.local.md
 .DS_Store
 .vscode/
 .idea/

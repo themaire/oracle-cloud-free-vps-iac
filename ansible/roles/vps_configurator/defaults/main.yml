@@ -153,6 +153,9 @@ vps_hermes_setup_skill: true
 vps_hermes_setup_skill_name: mon-vps
 vps_hermes_setup_skill_category: devops
 vps_hermes_setup_skill_readme: "{{ playbook_dir }}/../README.md"
+# Description du setup de l'utilisateur (machines, partages, interdits), ajoutée à la skill :
+# à définir dans group_vars/vps/home.yml, ignoré par git (modèle : group_vars/home.yml.example).
+vps_home_notes: []
 vps_hermes_backup_vault_password_file: "{{ lookup('ansible.builtin.env', 'VAULT_PASS_FILE') | default(playbook_dir ~ '/../vault_pass.txt', true) }}"
 # Restauration : chemin d'une sauvegarde précise, sinon la plus récente de vps_hermes_backup_dir
 vps_hermes_restore_file: ""

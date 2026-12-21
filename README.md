@@ -85,6 +85,11 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
    ansible-vault encrypt group_vars/vps/vault.yml
    cp ~/.ssh/id_ed25519.pub files/nico.key.pub     # files/<admin>.key.pub
    ```
+   **Ton setup** (facultatif) : ce que l'agent doit savoir de chez toi (machines, partages, ce qui lui est interdit) va dans un fichier de variables à part, **ignoré par git** et non chiffré, puisqu'il n'y a rien de secret dedans. Ansible l'ajoute à la skill `mon-vps` de l'agent :
+   ```bash
+   cp group_vars/home.yml.example group_vars/vps/home.yml   # puis décrire sa maison
+   ```
+   Où va quoi : **le code** (rôle, templates) est générique et versionné ; **les secrets** (clés API, clés WireGuard, liste blanche) dans le vault chiffré ; **la description de son setup** dans `home.yml`. Les deux derniers ne quittent jamais le poste : Ansible ne les assemble que sur la VM, au déploiement.
 4. **Déploiement** :
    ```bash
    VAULT_PASS_FILE=vault_pass.txt ./ansible/deploy.sh
