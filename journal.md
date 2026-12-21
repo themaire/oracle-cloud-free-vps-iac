@@ -85,6 +85,14 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 - **Le mode simulation** (`--check`) ne plante plus et n'annonce plus de faux changements.
 - **La CI vérifie tous les scripts shell** (motif au lieu d'une liste) : `sauvegarde-poste.sh`
   n'était pas contrôlé.
+- **La veille des sites, installée à la main (exception voulue).** Le VPS est hors de la
+  maison : il voit les sites publics comme un visiteur, et peut encore prévenir si la Freebox
+  tombe. Deux tâches Hermes sans modèle (`--no-agent`) : `veille-sites` toutes les 10 min
+  (alerte Telegram après 2 échecs de suite, puis au retour à la normale ; certificat à moins
+  de 14 jours) et `veille-sites-hebdo` (récap le lundi à 9 h), plus une skill `veille-sites`
+  pour répondre à « les sites vont bien ? ». **Pas dans Ansible, par choix** : c'est de la
+  personnalisation de Hermes, et `hermes backup` (le bucket) la restaure au besoin.
+  `ansible_cron_sync.py` ne touche pas aux tâches créées à la main.
 
 ---
 
