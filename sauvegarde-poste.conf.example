@@ -1,8 +1,0 @@
-# Destinations de ./sauvegarde-poste.sh : copier en sauvegarde-poste.conf (ignoré par git).
-# Chaque destination est testée avant la copie (dossier présent et inscriptible) : un NAS
-# éteint ou un partage non monté est simplement ignoré, les autres reçoivent l'archive.
-DESTINATIONS=(
-  "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Sauvegardes/iac_oracle_free"   # iCloud Drive
-  "/Volumes/mon-nas/sauvegardes/iac_oracle_free"                                      # NAS (partage monté)
-)
-GARDER=10   # archives conservées par destination
