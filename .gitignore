@@ -55,3 +55,7 @@ backups/
 # Python
 __pycache__/
 *.pyc
+iac_oracle_free.code-workspace
+
+# Destinations de sauvegarde-poste.sh (chemins personnels)
+sauvegarde-poste.conf
