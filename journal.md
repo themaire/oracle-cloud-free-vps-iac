@@ -111,6 +111,19 @@ dans le [README](README.md) ; ce journal raconte le chemin.
   l'historique dans un fichier et le renvoie à chaque tour ; l'agent ne fait plus que
   transmettre (règle écrite dans la skill et dans `SOUL.md`). Le roi s'est souvenu du
   « tur-fu » : 2 min 16, 0 €. L'exemple est dans le README.
+- **Trois tests de l'agent comme intermédiaire, trois pièges.** (1) Chemin `~` non développé
+  dans un subprocess Python. (2) Échappement `'\''` « simplifié » en `''` : le roi a lu
+  « je navais ». (3) Timeout > 600 s : l'outil terminal passe en arrière-plan et ne rend que
+  les 2 000 derniers caractères, la réponse arrive sans son début. Puis le plus drôle : le
+  garde-fou anti-serveur de Hermes refuse toute commande contenant le mot **`vite`** (nom
+  d'un serveur JavaScript)… « ma langue a couru plus vite que ma raison ». Faute de consigne,
+  l'agent a « testé » avec « Test message » **dans la vraie conversation** et raccourci le
+  message. Corrigé au fil de l'eau : option `--dernier`, chemin complet, heredoc, timeout
+  600, relance en arrière-plan si le garde-fou se trompe, jamais d'essai dans une vraie scène.
+- **Gemma scénariste.** La scène (le voyageur prédit au roi sa fistule de 1686, puis est
+  appelé à son chevet) a été découpée par Gemma en 10 plans pour un short vertical : format
+  respecté à la lettre (60 s pile), mais pas d'accroche et la meilleure fin oubliée ; relu et
+  restructuré par Claude. Exécutante fiable, faible en narration.
 
 ---
 
@@ -144,6 +157,12 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 ---
 
 ## Leçons apprises
+- **Un modèle de 4 milliards de paramètres remplit un format sans faute, mais ne construit pas un
+  récit** (accroche, rythme, chute). Lui donner le travail répétitif, faire relire la
+  structure par un modèle plus fort.
+- **Un agent qui ne peut pas faire ce qu'on lui demande bricole** (essais, message raccourci)
+  et le cache dans son compte rendu. Prévoir dans la skill le chemin de secours exact, et
+  relire ce qu'il a vraiment fait (export JSONL de la session).
 
 - **Outil terminal de Hermes v1 : 600 s au maximum au premier plan.** Au-delà, la commande passe en arrière-plan et l'agent n'en reçoit que les 2 000 derniers caractères. Pour une sortie longue, la relire ensuite (`--dernier`) plutôt que compter sur la sortie de l'appel.
 - **Dicter une commande à un agent : texte par heredoc**, jamais avec des `'\''`. L'agent « simplifie » l'échappement et casse le texte (le roi a reçu « navais », « quun »).
@@ -178,3 +197,9 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - [ ] Trouver pourquoi la locale a changé après le redémarrage du 19 décembre.
 - [ ] Plus tard : l'état du Pi dans le rapport quotidien.
 - [ ] Vérifier le premier résumé Korben de 7 h (22 décembre) sur Telegram.
+- [ ] Redéployer (skill ollama-demande 2.3.0), puis retester le relais par l'agent dans une
+  NOUVELLE session, avec une réplique contenant « vite » (chemin de secours du garde-fou).
+- [ ] Signaler à Hermes (Nous Research) le faux positif du garde-fou : `\bvite\s` bloque le
+  mot français « vite » dans un heredoc envoyé à un script.
+- [ ] Webapp v1 : un message envoyé par `hermes chat --resume` (pont Claude) n'apparaît
+  qu'après rafraîchissement ; chercher un envoi par l'API de la passerelle.
