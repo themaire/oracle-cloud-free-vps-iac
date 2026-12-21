@@ -1,0 +1,143 @@
+# Journal du projet
+
+Ce qui a été fait, jour par jour, et pourquoi. Reconstruit à partir de l'historique git
+(29 commits du 17 au 21 décembre 2026) et des sessions de travail. Le détail technique est
+dans le [README](README.md) ; ce journal raconte le chemin.
+
+---
+
+## 17 décembre : les fondations
+
+- **Le projet naît** : Terraform crée un VPS ARM gratuit chez Oracle Cloud (région Paris), un
+  rôle Ansible le configure, Hermes Agent (Nous Research) doit y tourner. Le rôle est adapté du
+  rôle Raspberry Pi déjà écrit pour la maison (même système de catégories, même vault).
+- **CI GitHub** : un lint automatique (Terraform, Ansible, shell) à chaque push.
+- **`retry-apply.sh`** : Oracle manque souvent de machines ARM à Paris (« Out of host
+  capacity ») ; le script relance `terraform apply` jusqu'à obtenir la VM, et résiste aussi aux
+  coupures réseau et aux limitations d'appels.
+- **Découverte** : le compte gratuit est limité à 2 OCPU / 12 Go (et pas 4 / 24 comme annoncé
+  partout).
+
+## 19 décembre : le grand jour
+
+- **Règle n°1, zéro euro.** Le compte passe en *Pay As You Go* (carte enregistrée, pour avoir
+  des machines plus facilement). Contrepartie : tout dépassement serait facturé. D'où un
+  **budget de 1 €/mois** avec alertes par email, et la règle écrite noir sur blanc : rien de
+  payant sans accord.
+- **Premier déploiement réel** : la VM `vps-free` est créée, Hermes répond sur Telegram.
+  Une seule commande (`deploy.sh`) va du compte vide à l'agent en service, en ~10 minutes.
+- **Sauvegarde de Hermes** : manuelle d'abord (chiffrée, sur le poste), puis **nocturne
+  automatique** vers un bucket Object Storage gratuit, chiffrée avec **age**. La VM peut
+  déposer, mais ni relire en clair ni supprimer ses sauvegardes. Restauration testée.
+- **Deux couches Terraform** : une jetable (réseau, VM) et une persistante (bucket, budget).
+  Un `terraform destroy` ne touche plus jamais aux sauvegardes.
+- **Supervision** : un collecteur en Python relève l'état du serveur toutes les 10 min ;
+  alerte Telegram seulement quand un problème apparaît ou disparaît, et rapport quotidien à 8 h.
+  Dès son premier passage, elle trouve une vraie panne : **fail2ban ne voyait aucune attaque**
+  (nom de service différent sur Ubuntu 24.04). Corrigé : un robot avait déjà tenté 77 fois
+  `root` en 3 heures.
+- **IA locale** : Ollama avec **Gemma 4** sur le processeur ARM, n'écoute que sur la machine
+  elle-même. Lent (~4,6 mots/s), mais gratuit : il rédige le rapport quotidien.
+- **Piège du coût évité** : une tâche planifiée utilisait le modèle payant par défaut ; bloquée
+  par le plafond de dépenses. Depuis, le modèle par défaut est **gratuit**.
+- **VM agrandie** à 2 OCPU / 12 Go (le maximum gratuit), sur place, en 2 minutes.
+- **Tunnel WireGuard** vers la Freebox de la maison : depuis chez soi on joint la VM par le
+  tunnel, et la VM ne voit de la maison que les machines d'une **liste blanche**. Pare-feu
+  testé compte par compte (les conteneurs Docker n'y ont jamais accès).
+
+## 20 décembre : l'agent prend ses marques
+
+- **Webapp Hermes** joignable par le tunnel seulement, avec un mot de passe choisi par Nico.
+  Injoignable depuis Internet (vérifié).
+- **Ollama à 64 000 tokens de contexte** : le minimum exigé par Hermes. Préchargement du
+  modèle dans un service séparé (il faisait dépasser le délai de démarrage de systemd).
+- **En français** : consigne dans `SOUL.md` (l'âme de l'agent) et messages vocaux transcrits
+  en français.
+- **Accès au Raspberry Pi** : compte dédié à l'agent, sans sudo, clé limitée à l'adresse du
+  tunnel. Revue de sécurité du Pi : dossiers personnels fermés, fichiers `.env` protégés,
+  fichiers des disques passés en lecture seule pour les autres comptes.
+- **Le tunnel dans la supervision** : âge du dernier échange avec la Freebox (l'agent n'a pas
+  le droit de lancer `wg show`, il lit le résumé du collecteur).
+- **Hors du dépôt, sur le Pi** : le partage du NAS Synology était en panne depuis deux semaines
+  (NAS injoignable). Remonté avec des droits qui excluent l'agent ; une vieille copie de
+  sauvegardes de conteneurs, écrite sur la carte SD pendant la panne, supprimée.
+- **Premier rapport de 8 h** reçu sur Telegram. Gemma s'y trompait : il confondait la
+  *prochaine* sauvegarde avec la *dernière*, et les IP bannies *en ce moment* avec le total.
+  Correction : Python calcule et rédige les faits, Gemma ne fait plus que la mise en forme.
+- **Alias SSH pour l'agent** : il devinait des noms de compte sur le Pi (ubuntu, root, pi…).
+  Désormais `ssh piserve` donne directement le bon compte, sans jamais demander de mot de passe.
+
+## 21 décembre : la mémoire et les valises
+
+- **La mémoire de l'agent, réécrite.** Elle est minuscule (2 200 + 1 375 caractères, relue à
+  chaque conversation) : le README y avait été compressé de travers, avec des erreurs.
+  Nouveau partage des rôles :
+  - la **mémoire** (panier important) : l'essentiel, court et juste ;
+  - la **skill `mon-vps`** (panier consulté à la demande) : le README complet + ce que l'agent
+    a le droit de faire, générée par Ansible à chaque déploiement. L'agent ne voit que son
+    titre, et l'ouvre quand le sujet l'exige.
+- **Les données personnelles hors de GitHub.** Le dépôt est public : il contient le
+  *comment* (le code, générique), jamais le *quoi*.
+  - les **secrets** dans le vault chiffré ;
+  - la **description de la maison** dans `home.yml` (ignoré par git, pas de secret dedans) ;
+  - les notes de travail locales dans `CLAUDE.local.md` (ignoré aussi).
+- **La sauvegarde du poste** (`./sauvegarde-poste.sh`, voir plus bas).
+- **Le mode simulation** (`--check`) ne plante plus et n'annonce plus de faux changements.
+
+---
+
+## Focus : la sauvegarde du poste
+
+**Le problème.** Ce qu'on cache volontairement à GitHub n'existait que sur le Mac. S'il meurt,
+tout est perdu, sauf ce que Time Machine a gardé, sur un disque posé juste à côté.
+
+**La solution.** `./sauvegarde-poste.sh`, lancé **à la main** quand quelque chose a changé
+(vault, `home.yml`, `terraform apply`, sauvegarde manuelle de Hermes). `-h` affiche l'aide.
+
+**Ce qu'il sauvegarde** (9 éléments, tous ignorés par git) : le vault et son mot de passe, les
+deux `terraform.tfvars`, les deux états Terraform, `home.yml`, `CLAUDE.local.md`, le dossier
+`backups/`.
+
+**Comment.**
+1. Il met ces fichiers dans une archive (la « valise »).
+2. Il la chiffre avec age (même clé publique que les sauvegardes de la VM).
+3. Il la déchiffre pour vérifier qu'elle s'ouvre.
+4. Il teste chaque destination avant d'y copier : si un NAS est éteint, il passe au suivant.
+5. Il garde les 10 dernières par destination.
+
+**Où.** Les destinations sont dans `ansible/group_vars/vps/home.yml`
+(`poste_backup_destinations`) : un dossier local (iCloud Drive) ou une machine distante par un
+alias SSH (le NAS Synology, par `ssh cat` car il est trop ancien pour `scp`).
+
+**La clé.** La clé privée age (`~/.config/age/hermes-backups.key`) n'est **jamais** dans la
+valise, puisqu'elle sert à l'ouvrir. Elle doit être dans un gestionnaire de mots de passe :
+sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée.
+
+---
+
+## Leçons apprises
+
+- **Un petit modèle interprète mal** : lui donner des faits déjà rédigés, pas du JSON brut.
+- **Vérifier que la surveillance voit vraiment quelque chose** : fail2ban tournait, mais ne
+  voyait rien.
+- **Les limites du compte ne sont pas la limite gratuite** (en Pay As You Go, elles la
+  dépassent).
+- **Une sauvegarde jamais restaurée n'est qu'un espoir** : chaque sauvegarde a été relue.
+- **Une tâche qui écrit sur un partage réseau doit vérifier qu'il est monté**, sinon elle
+  remplit le disque local en silence.
+- **Bash** : `read` avec un séparateur tabulation fusionne les champs vides.
+- **git** : vérifier ce que contient un commit avant de pousser (un `git add` interrompu a
+  laissé partir un commit incomplet, complété ensuite).
+
+## Ce qui reste à faire
+
+- [ ] Ranger la clé privée age dans le gestionnaire de mots de passe.
+- [ ] Vérifier le prochain rapport de 8 h (nouveau format, valeurs justes).
+- [ ] Accès de l'agent aux disques du Pi : fermer les montages en lecture (option A) ou limiter
+      l'agent à une liste de commandes (option B, recommandée).
+- [ ] Protéger la tâche de sauvegarde de 04:00 du Pi : ne rien écrire si le partage du NAS
+      n'est pas monté.
+- [ ] Surveiller le remplissage du NAS Synology (94 %).
+- [ ] Vérifier que Gemma génère bien les titres des sessions.
+- [ ] Trouver pourquoi la locale a changé après le redémarrage du 19 décembre.
+- [ ] Plus tard : l'état du Pi dans le rapport quotidien.
