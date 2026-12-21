@@ -145,6 +145,8 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 
 ## Leçons apprises
 
+- **Outil terminal de Hermes v1 : 600 s au maximum au premier plan.** Au-delà, la commande passe en arrière-plan et l'agent n'en reçoit que les 2 000 derniers caractères. Pour une sortie longue, la relire ensuite (`--dernier`) plutôt que compter sur la sortie de l'appel.
+- **Dicter une commande à un agent : texte par heredoc**, jamais avec des `'\''`. L'agent « simplifie » l'échappement et casse le texte (le roi a reçu « navais », « quun »).
 - **Un petit modèle interprète mal** : lui donner des faits déjà rédigés, pas du JSON brut.
 - **Un petit modèle local s'appelle en direct, pas à travers l'agent** : l'agent lui fait
   lire des dizaines de milliers de tokens avant le premier mot (21 min contre 1 min 30).

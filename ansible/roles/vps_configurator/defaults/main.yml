@@ -264,8 +264,9 @@ vps_hermes_ollama_tool_instruction: >-
   {{ vps_hermes_ollama_tool_skill_name }}). C'est gratuit et rien ne quitte le VPS, mais
   c'est lent (1 à 5 min) et ce modèle n'a pas d'outils. Pour faire parler un personnage
   ou tenir une conversation, ajoute `--conversation <nom>` : le script garde l'historique.
-  Tu transmets alors les messages mot pour mot et montres les réponses telles quelles ;
-  n'écris jamais toi-même la réplique du personnage.
+  Tu transmets alors les messages mot pour mot (par heredoc, timeout 600), puis montres la
+  réplique donnée par `--dernier`, telle quelle ; n'écris jamais toi-même la réplique du
+  personnage.
 
 # === WireGuard vers la Freebox (wireguard.yml) ===
 # Clés, adresse, point de terminaison et LISTE BLANCHE : dans le vault (vault_wireguard_*).
