@@ -44,4 +44,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck retry-apply.sh ansible/deploy.sh
+        run: shellcheck ./*.sh ansible/*.sh  # tous les scripts, y compris les futurs

@@ -83,6 +83,8 @@ dans le [README](README.md) ; ce journal raconte le chemin.
   - les notes de travail locales dans `CLAUDE.local.md` (ignoré aussi).
 - **La sauvegarde du poste** (`./sauvegarde-poste.sh`, voir plus bas).
 - **Le mode simulation** (`--check`) ne plante plus et n'annonce plus de faux changements.
+- **La CI vérifie tous les scripts shell** (motif au lieu d'une liste) : `sauvegarde-poste.sh`
+  n'était pas contrôlé.
 
 ---
 
