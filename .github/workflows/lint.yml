@@ -55,5 +55,5 @@ jobs:
           python-version: "3.12"
       - name: Install ruff
         run: pip install ruff
-      - name: ruff (erreurs réelles seulement : syntaxe, noms inconnus, imports inutiles)
+      - name: "ruff (erreurs réelles seulement : syntaxe, noms inconnus, imports inutiles)"
         run: ruff check --select E9,F ansible/roles/vps_configurator/files/hermes_scripts/
