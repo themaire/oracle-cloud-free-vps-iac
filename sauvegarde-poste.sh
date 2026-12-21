@@ -13,6 +13,61 @@
 # de passe. Restauration : age -d -i <clé privée> <archive>.tar.gz.age | tar -xzf - -C <dépôt>
 set -euo pipefail
 
+aide() {
+  cat <<'AIDE'
+sauvegarde-poste.sh : la valise de secours du poste d'administration
+
+UTILISATION
+  ./sauvegarde-poste.sh          fait la sauvegarde
+  ./sauvegarde-poste.sh -h       affiche cette aide (aussi --help)
+
+LE PROBLÈME
+  Les fichiers cachés volontairement à GitHub n'existent que sur ce poste : le vault et
+  son mot de passe, les réglages et états Terraform, home.yml, CLAUDE.local.md et les
+  sauvegardes manuelles de Hermes. Si le poste meurt, ils sont perdus.
+
+CE QUE FAIT LE SCRIPT
+  1. Il met ces fichiers dans une valise (une archive).
+  2. Il la ferme à clé avec age (clé publique des sauvegardes de la VM).
+  3. Il essaie de l'ouvrir pour vérifier qu'elle n'est pas abîmée.
+  4. Pour chaque destination, il vérifie d'abord qu'elle répond (dossier présent et
+     inscriptible, NAS joignable en SSH) ; sinon il passe à la suivante.
+  5. Il garde les N dernières valises à chaque endroit (poste_backup_keep, 10 par défaut).
+
+OÙ ? DANS home.yml
+  ansible/group_vars/vps/home.yml, la fiche du setup (ignorée par git, pas de secret
+  dedans ; modèle : ansible/group_vars/home.yml.example). Elle sert aussi à la skill
+  « mon-vps » de l'agent (vps_home_notes). Les destinations :
+
+    poste_backup_keep: 10
+    poste_backup_destinations:
+      - name: iCloud Drive                      # dossier local (ou volume monté)
+        path: "~/Library/Mobile Documents/com~apple~CloudDocs/Sauvegardes/iac_oracle_free"
+      - name: NAS                               # machine distante, alias de ~/.ssh/config
+        ssh: mon-nas
+        path: /volume1/sauvegardes/iac_oracle_free
+
+LA CLÉ DE LA VALISE
+  La clé privée age (~/.config/age/hermes-backups.key) n'est JAMAIS dans la valise :
+  elle sert à l'ouvrir. Garde-la dans un gestionnaire de mots de passe. Sans elle,
+  aucune sauvegarde (ni celles du poste, ni celles de la VM) ne peut être restaurée.
+
+RESTAURER
+  age -d -i ~/.config/age/hermes-backups.key poste-iac_oracle_free-<date>.tar.gz.age \
+    | tar -xzf - -C <dossier du dépôt cloné>
+
+VARIABLES (facultatives)
+  HOME_VARS      autre fiche que ansible/group_vars/vps/home.yml (tests)
+  AGE_IDENTITY   autre clé privée pour la vérification
+AIDE
+}
+
+case "${1:-}" in
+  -h | --help) aide; exit 0 ;;
+  "") ;;
+  *) echo "❌ option inconnue : $1 (voir --help)" >&2; exit 2 ;;
+esac
+
 cd "$(dirname "$0")"
 HOME_VARS=${HOME_VARS:-ansible/group_vars/vps/home.yml}
 [[ -f $HOME_VARS ]] || { echo "❌ $HOME_VARS absent : cp ansible/group_vars/home.yml.example $HOME_VARS, puis y décrire les destinations." >&2; exit 1; }
