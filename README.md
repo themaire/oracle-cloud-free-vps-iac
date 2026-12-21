@@ -85,7 +85,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
    ansible-vault encrypt group_vars/vps/vault.yml
    cp ~/.ssh/id_ed25519.pub files/nico.key.pub     # files/<admin>.key.pub
    ```
-   **Ton setup** (facultatif) : ce que l'agent doit savoir de chez toi (machines, partages, ce qui lui est interdit) va dans un fichier de variables à part, **ignoré par git** et non chiffré, puisqu'il n'y a rien de secret dedans. Ansible l'ajoute à la skill `mon-vps` de l'agent :
+   **Ton setup** (facultatif) : un seul fichier de variables à part, **ignoré par git** et non chiffré, puisqu'il n'y a rien de secret dedans. Il décrit ce que l'agent doit savoir de chez toi (machines, partages, ce qui lui est interdit), qu'Ansible ajoute à la skill `mon-vps` de l'agent, et les destinations de la sauvegarde du poste :
    ```bash
    cp group_vars/home.yml.example group_vars/vps/home.yml   # puis décrire sa maison
    ```
@@ -112,6 +112,12 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
    ansible-playbook play_vps.yml --vault-password-file ../vault_pass.txt --diff          # pour de vrai, fichiers modifiés affichés
    ```
    Ajouter `-v` pour plus de détails. Sur une VM à jour, le résultat attendu est `changed=0`. En simulation, quelques téléchargements apparaissent « changed » : Ansible ne peut pas comparer un fichier sans le télécharger.
+
+**Sauvegarde du poste d'administration** : ce que git ignore volontairement (vault et son mot de passe, `tfvars`, états Terraform, `home.yml`, sauvegardes Hermes) n'existe que sur le poste. `./sauvegarde-poste.sh` l'archive, la chiffre avec la clé publique age des sauvegardes de la VM, vérifie qu'elle se déchiffre, puis la copie dans chaque destination de `poste_backup_destinations` (dans `home.yml`) : dossier local ou machine distante par un alias SSH (`cat` par ssh, compatible avec un vieux NAS sans SFTP, taille comparée après copie). Chaque destination est testée d'abord : un NAS éteint est ignoré, les autres reçoivent l'archive ; 10 gardées par destination. La clé privée age n'est jamais dans l'archive (gestionnaire de mots de passe).
+
+```bash
+./sauvegarde-poste.sh
+```
 
 **Sauvegarde et restauration de Hermes** (la VM est jetable, la mémoire de l'agent ne l'est pas) :
 ```bash
