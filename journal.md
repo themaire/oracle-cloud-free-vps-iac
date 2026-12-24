@@ -186,20 +186,5 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 
 ## Ce qui reste à faire
 
-- [ ] Ranger la clé privée age dans le gestionnaire de mots de passe.
-- [ ] Vérifier le prochain rapport de 8 h (nouveau format, valeurs justes).
-- [ ] Accès de l'agent aux disques du Pi : fermer les montages en lecture (option A) ou limiter
-      l'agent à une liste de commandes (option B, recommandée).
-- [ ] Protéger la tâche de sauvegarde de 04:00 du Pi : ne rien écrire si le partage du NAS
-      n'est pas monté.
-- [ ] Surveiller le remplissage du NAS Synology (94 %).
-- [ ] Vérifier que Gemma génère bien les titres des sessions.
-- [ ] Trouver pourquoi la locale a changé après le redémarrage du 19 décembre.
-- [ ] Plus tard : l'état du Pi dans le rapport quotidien.
-- [ ] Vérifier le premier résumé Korben de 7 h (22 décembre) sur Telegram.
-- [ ] Redéployer (skill ollama-demande 2.3.0), puis retester le relais par l'agent dans une
-  NOUVELLE session, avec une réplique contenant « vite » (chemin de secours du garde-fou).
-- [ ] Signaler à Hermes (Nous Research) le faux positif du garde-fou : `\bvite\s` bloque le
-  mot français « vite » dans un heredoc envoyé à un script.
-- [ ] Webapp v1 : un message envoyé par `hermes chat --resume` (pont Claude) n'apparaît
-  qu'après rafraîchissement ; chercher un envoi par l'API de la passerelle.
+La liste des tâches ouvertes est tenue hors du dépôt : elle décrit des points encore à
+corriger, ce qui n'a pas sa place dans un dépôt public.
