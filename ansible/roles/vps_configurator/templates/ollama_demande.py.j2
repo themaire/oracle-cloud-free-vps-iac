@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# Managed by Ansible (vps_configurator, hermes_ollama.yml) : ne pas modifier ici.
+"""Poser une question au modèle local (Ollama), sans passer par l'agent Hermes.
+
+Question unique (aucune mémoire) :
+    ollama_demande.py "consigne système" "message"
+    commande | ollama_demande.py "consigne système"        (message lu sur l'entrée)
+
+Conversation suivie (l'historique est gardé entre deux appels) :
+    ollama_demande.py --conversation louis "Parle comme Louis XIV." "Bonjour Sire"   (1er tour)
+    ollama_demande.py --conversation louis "Et la suite ?"                           (tours suivants)
+    ollama_demande.py --conversation louis --historique                             (relire)
+    ollama_demande.py --conversation louis --dernier                                (dernière réplique)
+    ollama_demande.py --conversation louis --oublier                                (effacer)
+    ollama_demande.py --conversations                                               (lister)
+
+Affiche la réponse seule. Code 0 si tout va bien ; code 1 et une ligne
+« ERREUR : … » sur la sortie d'erreur sinon, pour que l'appelant puisse se
+rabattre sur autre chose. Une réponse en échec n'est jamais ajoutée à l'historique.
+
+Pas d'outils, pas de prompt système de Hermes : juste la consigne, l'historique
+éventuel et le message. Réflexion du modèle coupée (think: false) et contexte
+laissé au réglage du serveur Ollama, pour ne pas forcer un rechargement du modèle.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+
+OLLAMA = "http://{{ vps_ollama_bind }}/api/chat"
+MODELE = "{{ vps_hermes_ollama_tool_model }}"
+DELAI = {{ vps_hermes_ollama_tool_timeout | int }}
+# Conversations : une par fichier JSON, lisibles par le seul compte de l'agent.
+DOSSIER = os.path.expanduser("~/.hermes/ollama_conversations")
+# Au-delà, les plus vieux échanges sont retirés de l'envoi (la consigne reste) : sur CPU,
+# un historique trop long ralentit chaque réponse.
+MAX_CARACTERES = {{ vps_hermes_ollama_tool_history_chars | int }}
+NOM_VALIDE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+class Erreur(Exception):
+    """Erreur d'utilisation, affichée telle quelle."""
+
+
+def demander(messages, modele=MODELE, delai=DELAI, temperature=0.2):
+    corps = {
+        "model": modele,
+        "stream": False,
+        "think": False,
+        "options": {"temperature": temperature},
+        "messages": messages,
+    }
+    requete = urllib.request.Request(
+        OLLAMA, data=json.dumps(corps).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(requete, timeout=delai) as reponse:
+        return json.load(reponse)["message"]["content"].strip()
+
+
+def lire_message(texte):
+    message = sys.stdin.read() if texte == "-" else texte
+    if not message.strip():
+        raise Erreur("message vide.")
+    return message
+
+
+def chemin(nom):
+    if not NOM_VALIDE.match(nom):
+        raise Erreur(f"nom de conversation invalide « {nom} » (lettres, chiffres, - et _, 40 au plus).")
+    return os.path.join(DOSSIER, f"{nom}.json")
+
+
+def charger(nom):
+    try:
+        with open(chemin(nom), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def enregistrer(nom, conversation):
+    os.makedirs(DOSSIER, mode=0o700, exist_ok=True)
+    fd, temporaire = tempfile.mkstemp(dir=DOSSIER, suffix=".tmp")  # créé en 0600
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(conversation, f, ensure_ascii=False, indent=1)
+    os.replace(temporaire, chemin(nom))
+
+
+def a_envoyer(consigne, historique, message):
+    """Consigne + les échanges les plus récents qui tiennent dans MAX_CARACTERES + le message."""
+    garde = list(historique)
+    while garde and sum(len(m["content"]) for m in garde) + len(message) > MAX_CARACTERES:
+        garde = garde[2:]  # retire le plus vieil échange (question + réponse)
+    return [{"role": "system", "content": consigne}, *garde, {"role": "user", "content": message}]
+
+
+def conversation(a):
+    nom = a.conversation
+    existante = charger(nom)
+
+    if a.oublier:
+        if existante is None:
+            raise Erreur(f"aucune conversation « {nom} ».")
+        os.remove(chemin(nom))
+        return f"Conversation « {nom} » oubliée."
+
+    if a.dernier:
+        if not existante or not existante["messages"]:
+            raise Erreur(f"aucune réplique dans « {nom} ».")
+        return existante["messages"][-1]["content"]
+
+    if a.historique:
+        if existante is None:
+            raise Erreur(f"aucune conversation « {nom} ».")
+        lignes = [f"[consigne] {existante['consigne']}"]
+        for m in existante["messages"]:
+            qui = "vous" if m["role"] == "user" else "modèle"
+            lignes.append(f"\n[{qui}] {m['content']}")
+        return "\n".join(lignes)
+
+    if len(a.textes) == 2:  # consigne + message
+        consigne, message = a.textes[0], lire_message(a.textes[1])
+        if existante is not None and existante["consigne"] != consigne:
+            raise Erreur(
+                f"la conversation « {nom} » existe déjà avec une autre consigne : "
+                "ne passer que le message pour continuer, ou --oublier pour recommencer."
+            )
+    elif existante is not None:  # message seul (ou entrée standard)
+        consigne = existante["consigne"]
+        message = lire_message(a.textes[0] if a.textes else "-")
+    else:
+        raise Erreur(f"conversation « {nom} » inconnue : pour la créer, donner la consigne PUIS le message.")
+
+    historique = existante["messages"] if existante else []
+    reponse = demander(a_envoyer(consigne, historique, message), a.modele, a.delai)
+    historique = [*historique, {"role": "user", "content": message}, {"role": "assistant", "content": reponse}]
+    enregistrer(nom, {"consigne": consigne, "messages": historique})
+    return reponse
+
+
+def lister():
+    if not os.path.isdir(DOSSIER):
+        return "Aucune conversation."
+    lignes = []
+    for fichier in sorted(os.listdir(DOSSIER)):
+        if fichier.endswith(".json"):
+            with open(os.path.join(DOSSIER, fichier), encoding="utf-8") as f:
+                c = json.load(f)
+            lignes.append(f"- {fichier[:-5]} : {len(c['messages']) // 2} échange(s), consigne « {c['consigne'][:60]} »")
+    return "\n".join(lignes) or "Aucune conversation."
+
+
+def main():
+    p = argparse.ArgumentParser(description="Question directe au modèle local Ollama, avec ou sans mémoire.")
+    p.add_argument("textes", nargs="*", help="consigne puis message ; message seul pour continuer une conversation")
+    p.add_argument("--conversation", metavar="NOM", help="garder l'historique sous ce nom entre deux appels")
+    p.add_argument("--historique", action="store_true", help="afficher la conversation NOM")
+    p.add_argument("--oublier", action="store_true", help="effacer la conversation NOM")
+    p.add_argument("--dernier", action="store_true", help="réafficher la dernière réplique du modèle dans NOM")
+    p.add_argument("--conversations", action="store_true", help="lister les conversations gardées")
+    p.add_argument("--modele", default=MODELE, help=f"modèle Ollama (défaut : {MODELE})")
+    p.add_argument("--delai", type=int, default=DELAI, help=f"délai maximum en secondes (défaut : {DELAI})")
+    a = p.parse_args()
+
+    try:
+        if len(a.textes) > 2:
+            raise Erreur("trop de paramètres : consigne et message au plus (mettre chacun entre guillemets).")
+        if (a.historique or a.oublier or a.dernier) and not a.conversation:
+            raise Erreur("--historique, --oublier et --dernier demandent --conversation NOM.")
+        if a.conversations:
+            print(lister())
+        elif a.conversation:
+            print(conversation(a))
+        elif a.textes:
+            consigne = a.textes[0]
+            message = lire_message(a.textes[1] if len(a.textes) == 2 else "-")
+            print(demander(a_envoyer(consigne, [], message), a.modele, a.delai))
+        else:
+            raise Erreur("il faut au moins une consigne (voir --help).")
+    except Erreur as erreur:
+        print(f"ERREUR : {erreur}", file=sys.stderr)
+        return 1
+    except Exception as erreur:  # noqa: BLE001  (Ollama arrêté, délai dépassé, réponse inattendue…)
+        print(f"ERREUR : modèle local indisponible ({erreur.__class__.__name__}: {erreur}).", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

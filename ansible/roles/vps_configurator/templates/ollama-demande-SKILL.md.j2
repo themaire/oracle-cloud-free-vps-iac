@@ -1,0 +1,102 @@
+---
+name: {{ vps_hermes_ollama_tool_skill_name }}
+description: Faire traiter un texte par le modèle local, sans l'agent.
+version: 2.3.0
+author: Généré par Ansible (rôle vps_configurator)
+metadata:
+  hermes:
+    tags: [ollama, modele-local, resume, conversation, personnage, script]
+    category: {{ vps_hermes_ollama_tool_skill_category }}
+---
+<!-- Géré par Ansible : réécrit à chaque déploiement, ne pas modifier ici (les changements seraient perdus). -->
+
+# Demander au modèle local (Ollama), sans surcouche
+
+## When to Use
+
+- Une analyse simple sur un texte qu'on a déjà : résumer, trier, reformuler, classer,
+  extraire. Surtout dans un script ou une tâche planifiée `--no-agent`.
+- Faire parler un personnage ou tenir une conversation avec le modèle local
+  (« fais parler Louis XIV », « réponds au roi », « que répond-il ? ») : option `--conversation`.
+- Quand Nicolas veut que les données restent sur le VPS (rien n'est envoyé à OpenRouter).
+- Pas pour une tâche qui demande des outils (web, fichiers, terminal) : le modèle n'en a pas.
+
+## Comment le lancer
+
+- Toujours avec l'outil **terminal**, timeout **600** (le maximum au premier plan ; une
+  réponse prend 1 à 4 minutes). Au-delà de 600, le terminal passe la commande en
+  arrière-plan et n'en rend que les 2 000 derniers caractères : la réponse arrive coupée.
+- Toujours avec le **chemin complet** `{{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py`
+  (dans Python, `subprocess` ne remplace pas `~` par le dossier personnel).
+- Passer le message par un **heredoc** (`cat <<'FIN' | … -`, voir plus bas) : le texte y va
+  tel quel, apostrophes et guillemets compris, sans rien protéger. Ne jamais réécrire les
+  apostrophes (`n''avais` en shell donne « navais »).
+
+## Question unique (aucune mémoire)
+
+```bash
+cat <<'FIN' | python3 -I {{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py 'consigne système' -
+le texte à traiter, sur autant de lignes qu'il faut
+FIN
+commande | python3 -I {{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py 'consigne système'
+```
+
+- 1er paramètre : un petit prompt système (rôle, tâche, format, « n'invente rien »).
+- 2e paramètre : le texte à traiter ; absent ou `-` : lu sur l'entrée standard.
+- Le modèle ne se souvient de RIEN d'un appel à l'autre.
+
+## Conversation suivie (le modèle se souvient)
+
+```bash
+S={{ vps_hermes_home }}/.hermes/scripts/ollama_demande.py
+# 1er tour : la consigne, puis le message (ici lu sur l'entrée, d'où le « - »)
+cat <<'FIN' | python3 -I $S --conversation louis "Tu es Louis XIV, à Versailles, en 1680." -
+Bonjour Sire, je n'ose croire que je suis à Versailles !
+FIN
+# tours suivants : le message SEUL, toujours par heredoc
+cat <<'FIN' | python3 -I $S --conversation louis -
+Je viens de l'an 2026, Sire.
+FIN
+python3 -I $S --conversation louis --historique               # relire toute la scène
+python3 -I $S --conversation louis --dernier                  # réafficher la dernière réplique
+python3 -I $S --conversation louis --oublier                  # recommencer à zéro
+python3 -I $S --conversations                                 # lister les conversations
+```
+
+C'est le script qui garde l'historique (`~/.hermes/ollama_conversations/<nom>.json`) et
+le renvoie au modèle à chaque tour. Toi, tu n'as rien à concaténer ni à résumer.
+
+## Règles quand tu sers d'intermédiaire avec un personnage
+
+1. **Tu transmets, tu ne joues pas.** Le personnage, c'est le modèle local. N'écris
+   JAMAIS toi-même sa réplique, et n'écris pas non plus celle de Nicolas à sa place.
+2. Chaque fois que Nicolas s'adresse au personnage, lance le script avec son message
+   **mot pour mot**, par heredoc (timeout 600). Ne passe la consigne qu'au tout premier tour.
+3. Puis lance `python3 -I $S --conversation <nom> --dernier` et montre **cette** sortie
+   telle quelle : sans changer un mot, ni la reformuler, ni la résumer. C'est la réplique
+   exacte enregistrée, même si l'appel précédent a été coupé ou mis en arrière-plan.
+4. Si le script renvoie `ERREUR`, dis-le avec son message. Ne remplace pas la réponse
+   manquante par une réponse inventée.
+5. Si le terminal **refuse** la commande (« appears to start a long-lived server/watch
+   process ») : c'est un faux positif, un mot du texte ressemble à un nom de serveur (le mot
+   français « vite » suffit). Relance **exactement la même commande**, texte intact, avec
+   `background=true` et `notify_on_complete=true`, attends la fin, puis `--dernier`.
+   Ne raccourcis jamais le message pour contourner le refus.
+6. **Jamais d'essai dans une vraie conversation** : chaque message envoyé reste dans la
+   mémoire du personnage. Pour tester, utilise une conversation jetable
+   (`--conversation essai`, puis `--oublier`).
+7. Plusieurs scènes à la fois : un nom de conversation par scène.
+
+## Bon à savoir
+
+- Sortie : la réponse seule. En cas d'échec : code 1 et `ERREUR : …` sur la sortie
+  d'erreur ; un tour en échec n'est pas ajouté à l'historique.
+- Modèle par défaut : `{{ vps_hermes_ollama_tool_model }}` sur `http://{{ vps_ollama_bind }}`,
+  processeur ARM sans carte graphique : environ 4 à 5 tokens/s. Compter 1 à 3 minutes
+  par réponse ; `--modele <nom>` et `--delai <s>` pour changer.
+- Historique envoyé : {{ vps_hermes_ollama_tool_history_chars }} caractères au plus ; au-delà,
+  les plus vieux échanges ne sont plus envoyés (la consigne reste toujours).
+- Bien plus rapide que de passer par l'agent avec ce modèle : un résumé de 6 articles prend
+  1 min 30 en direct, contre plus de 20 min via l'agent (prompt système et outils à lire).
+- Dans un script Python, l'appeler par `subprocess` avec `sys.executable -I`, et prévoir
+  une sortie de secours (texte brut) si le code de retour n'est pas 0.

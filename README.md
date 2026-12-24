@@ -42,7 +42,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 | **Sécurité** | Connexion SSH par clé uniquement, root interdit, compte par défaut `ubuntu` verrouillé, fail2ban, mises à jour de sécurité automatiques, `sudoers.d` validé par `visudo`. L'agent tourne dans un compte sans sudo, sous un service systemd durci. Secrets stockés dans Ansible Vault. |
 | **Système Linux** | Fichier de swap avec **zswap** (compression en RAM), locale et fuseau horaire, zsh avec oh-my-zsh et fzf, Docker installé depuis le dépôt officiel (format deb822, clé signée). |
 | **Supervision** | Collecte de l'état de la VM sans IA (script Python lancé par une minuterie systemd toutes les 10 min) : disque, mémoire, swap/zswap, services, sauvegarde de la nuit, fail2ban, mises à jour, redémarrage en attente. Alerte Telegram **seulement quand la liste des problèmes change** (aucun appel de modèle), puis rapport quotidien rédigé par le modèle local : 0 € d'API. Elle a trouvé dès son premier passage une vraie panne : fail2ban ne voyait aucune tentative SSH (nom du service différent sur Ubuntu 24.04), corrigé. |
-| **IA locale sur CPU ARM** | Ollama installé par le rôle, limité à `127.0.0.1` (vérifié par une assertion et par `ss` au déploiement). Gemma 4 *e4b* QAT (Q4_0, profite des optimisations ARM de llama.cpp), gardé en RAM et préchargé au démarrage, flash attention, cache de contexte en q8_0, priorité basse (`Nice`) pour ne pas gêner l'agent. Branché sur Hermes comme fournisseur secondaire. |
+| **IA locale sur CPU ARM** | Ollama installé par le rôle, limité à `127.0.0.1` (vérifié par une assertion et par `ss` au déploiement). Gemma 4 *e4b* QAT (Q4_0, profite des optimisations ARM de llama.cpp), gardé en RAM et préchargé au démarrage, flash attention, cache de contexte en q8_0, priorité basse (`Nice`) pour ne pas gêner l'agent. Branché sur Hermes comme fournisseur secondaire, et appelable en direct par l'agent (`~/.hermes/scripts/ollama_demande.py "consigne" "message"`, skill `ollama-demande`) : sans la surcouche de l'agent, un résumé prend 1 min 30 au lieu de 21 min. |
 | **Réseau privé (VPN)** | Tunnel WireGuard du VPS vers le serveur WireGuard de la Freebox, sans port ouvert chez Oracle (le VPS appelle). Tunnel limité au réseau de la maison (une assertion refuse `0.0.0.0/0`), pare-feu en liste blanche posé et retiré avec l'interface (`PostUp`/`PreDown`) : entrée seulement vers SSH et la Webapp, sortie seulement vers les hôtes du vault, conteneurs Docker exclus (`DOCKER-USER`), accès de l'agent IA réglable hôte par hôte. Testé compte par compte. |
 | **Sauvegarde / PRA** | Sauvegarde **nocturne automatique** (minuterie systemd) vers un bucket Object Storage Always Free, chiffrée avec **age** vers une clé publique : la VM ne peut ni relire, ni supprimer, ni écraser ses sauvegardes (*instance principal* + politique IAM au moindre privilège, testées). Suppression après 30 jours par règle de cycle de vie. Sauvegarde manuelle chiffrée (ansible-vault) sur le poste, restauration depuis le poste ou le bucket vérifiée par empreintes ; `RESTORE=1 deploy.sh` reconstruit une VM neuve avec la mémoire de l'agent. |
 | **Qualité** | Tâches qui ne changent rien quand elles sont relancées, `ansible-lint` au niveau *production*, `terraform fmt/validate`, `shellcheck`, le tout vérifié en CI par GitHub Actions. |
@@ -60,7 +60,7 @@ Aucun port n'est ouvert pour l'agent : Hermes contacte lui-même Telegram et le 
 │   ├── play_vps.yml · backup_hermes.yml · restore_hermes.yml
 │   ├── inventory.yml · ansible.cfg · requirements.yml
 │   ├── group_vars/vps/vps.yml      # (+ vault.yml chiffré, non versionné)
-│   ├── roles/vps_configurator/tasks/vps_health.yml · ollama.yml   # supervision, IA locale
+│   ├── roles/vps_configurator/tasks/vps_health.yml · ollama.yml · hermes_ollama.yml   # supervision, IA locale
 │   ├── group_vars/vault.yml.example
 │   └── roles/vps_configurator/     # defaults, tasks, handlers, templates, files
 └── .github/workflows/lint.yml
@@ -142,9 +142,50 @@ RESTORE=1 ./ansible/deploy.sh     # nouvelle VM, Hermes restauré avec sa mémoi
 - tâches planifiées de Hermes : `sudo -iu hermes hermes cron list` (`vps-health-daily` à 8 h, `vps-health-alert` toutes les 10 min, toutes deux en mode `--no-agent`) ;
 - modèle local : `OLLAMA_HOST=127.0.0.1:11434 ollama ps`.
 - L'agent connaît son propre setup : Ansible installe une skill Hermes `mon-vps` (ce README + ce que l'agent a le droit de faire, générés à chaque déploiement). Sa mémoire (deux fichiers de 2 200 et 1 375 caractères, lus à chaque session) ne garde que l'essentiel et renvoie vers la skill, lue seulement quand le sujet l'exige. Sur les machines de la maison, il passe par des alias SSH (`ssh piserve`) au compte dédié, sans jamais deviner de compte.
-- Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local sert donc en appel direct (rapport) et aux tâches annexes, pas à la conversation.
+- Webapp Hermes (`vps_hermes_webapp_enabled`) : servie par la passerelle sur l'adresse du VPS **dans le tunnel** (`http://<adresse-tunnel>:9120`, depuis la maison seulement). Hermes refuse cette adresse tant qu'aucun mot de passe n'existe : le définir une fois avec `ssh -t <admin>@<vps> sudo -iu hermes hermes webapp password` (seule son empreinte est stockée). Hermes exige 64 000 tokens de contexte pour faire tourner son agent : le modèle local ne remplace pas le modèle de l'agent : il sert en appel direct (voir ci-dessous) et aux tâches annexes.
 
 Le playbook se relance sans risque pour appliquer une modification. Pour mettre Hermes à jour : `ansible-playbook play_vps.yml -e vps_hermes_update=true`.
+
+## Le modèle local en direct (et il a de la conversation)
+
+Sur un processeur ARM sans carte graphique, faire travailler le modèle local **à travers
+l'agent** est un piège : l'agent lui fait d'abord lire son prompt système et la liste de
+ses outils, des dizaines de milliers de tokens. Mesuré pour le même résumé de 6 articles
+avec Gemma 4 : **21 min 27 via l'agent, 1 min 29 en appel direct.**
+
+Ansible installe donc un petit outil que l'agent (et tout script) peut appeler :
+
+```bash
+# question unique : une consigne, un texte
+ollama_demande.py "Résume en 3 points, en français." "$(cat article.txt)"
+
+# conversation suivie : le script garde l'historique entre deux appels
+ollama_demande.py --conversation louis "Parle comme Louis XIV." "Cher roi, ce soir grand banquet…"
+ollama_demande.py --conversation louis "Je viens de l'an 2026, du tur-fu comme disent les jeunes."
+ollama_demande.py --conversation louis --historique     # relire la scène
+```
+
+Exemple réel (extrait), au deuxième tour d'une conversation où un visiteur avait formulé
+une demande de banquet un peu trop familière :
+
+> *(Le Roi, qui était en train de contempler un point invisible dans le lointain, tourne
+> lentement son regard vers vous. Un léger sourire, à la fois amusé et souverain, étire ses
+> lèvres.)*
+>
+> **Le futur ?** *Ah !* Quel récit fascinant ! Vous venez d'un temps où les mots se sont
+> déchaînés en une telle cascade de jargon... *« Tur-fu »*... Ces termes sont étranges, mon
+> ami. Ils manquent de la noblesse du français que nous chérissons ici, sous le règne de la
+> Lumière. […] Montrez-moi donc la noblesse de votre cœur, même si votre époque est étrange.
+> Je vous observe.
+
+2 min 16 sur le VPS gratuit, 0 € d'API, et rien n'a quitté la machine. Le roi se souvient du
+premier échange parce que c'est le **script** qui garde l'historique, pas l'agent : quand
+l'agent (un modèle gratuit) devait le faire lui-même, il a fini par écrire la réplique du
+roi à sa place. D'où la règle donnée à l'agent dans la skill `ollama-demande` et dans
+`SOUL.md` : il transmet les messages mot pour mot, il ne joue jamais le personnage.
+
+Le même outil rédige le résumé matinal d'une veille de site (flux RSS des dernières 24 h →
+résumé par thème → Telegram), en tâche planifiée sans agent.
 
 ## Bon à savoir sur l'offre Always Free
 

@@ -85,6 +85,45 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 - **Le mode simulation** (`--check`) ne plante plus et n'annonce plus de faux changements.
 - **La CI vérifie tous les scripts shell** (motif au lieu d'une liste) : `sauvegarde-poste.sh`
   n'était pas contrôlé.
+- **La veille des sites, installée à la main (exception voulue).** Le VPS est hors de la
+  maison : il voit les sites publics comme un visiteur, et peut encore prévenir si la Freebox
+  tombe. Deux tâches Hermes sans modèle (`--no-agent`) : `veille-sites` toutes les 10 min
+  (alerte Telegram après 2 échecs de suite, puis au retour à la normale ; certificat à moins
+  de 14 jours) et `veille-sites-hebdo` (récap le lundi à 9 h), plus une skill `veille-sites`
+  pour répondre à « les sites vont bien ? ». **Pas dans Ansible, par choix** : c'est de la
+  personnalisation de Hermes, et `hermes backup` (le bucket) la restaure au besoin.
+  `ansible_cron_sync.py` ne touche pas aux tâches créées à la main.
+- **La veille Korben, et une leçon sur le modèle local.** Nicolas demande à Hermes (modèle
+  gratuit) un résumé quotidien de korben.info. Une heure plus tard, rien ne marche : Hermes
+  lançait l'ancien `hermes-agent` (qui ignore la config, d'où un 404 sur un modèle disparu),
+  inventait des options, cherchait `/etc/cron.d` et a fini par changer le modèle de toute
+  l'instance. Refait proprement : un script lit le flux RSS (articles des dernières 24 h),
+  une tâche Hermes à 7 h l'envoie sur Telegram. Installée à la main, comme la veille des sites.
+- **L'idée de Nicolas : appeler Gemma sans l'agent.** Même résumé, même modèle : **21 min 27**
+  via l'agent Hermes (qui fait lire au modèle son prompt système et ses outils), **1 min 29**
+  en direct. D'où `ollama_demande.py "consigne" "message"`, **dans Ansible** cette fois
+  (outil de base) : le script, sa skill, et un bloc dans `SOUL.md` pour que l'agent sache
+  qu'il existe. La CI vérifie maintenant aussi le Python (ruff, erreurs réelles seulement).
+- **Louis XIV au bout du fil.** Pour tester l'outil, Nicolas fait parler Louis XIV à Gemma.
+  Le premier tour est savoureux, mais à la relance l'agent (modèle gratuit) n'appelle plus
+  Gemma : il écrit lui-même la réplique… et joue le mauvais personnage. Idée de Nicolas :
+  que l'outil gère ses conversations. `ollama_demande.py --conversation <nom>` garde
+  l'historique dans un fichier et le renvoie à chaque tour ; l'agent ne fait plus que
+  transmettre (règle écrite dans la skill et dans `SOUL.md`). Le roi s'est souvenu du
+  « tur-fu » : 2 min 16, 0 €. L'exemple est dans le README.
+- **Trois tests de l'agent comme intermédiaire, trois pièges.** (1) Chemin `~` non développé
+  dans un subprocess Python. (2) Échappement `'\''` « simplifié » en `''` : le roi a lu
+  « je navais ». (3) Timeout > 600 s : l'outil terminal passe en arrière-plan et ne rend que
+  les 2 000 derniers caractères, la réponse arrive sans son début. Puis le plus drôle : le
+  garde-fou anti-serveur de Hermes refuse toute commande contenant le mot **`vite`** (nom
+  d'un serveur JavaScript)… « ma langue a couru plus vite que ma raison ». Faute de consigne,
+  l'agent a « testé » avec « Test message » **dans la vraie conversation** et raccourci le
+  message. Corrigé au fil de l'eau : option `--dernier`, chemin complet, heredoc, timeout
+  600, relance en arrière-plan si le garde-fou se trompe, jamais d'essai dans une vraie scène.
+- **Gemma scénariste.** La scène (le voyageur prédit au roi sa fistule de 1686, puis est
+  appelé à son chevet) a été découpée par Gemma en 10 plans pour un short vertical : format
+  respecté à la lettre (60 s pile), mais pas d'accroche et la meilleure fin oubliée ; relu et
+  restructuré par Claude. Exécutante fiable, faible en narration.
 
 ---
 
@@ -118,8 +157,22 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 ---
 
 ## Leçons apprises
+- **Un modèle de 4 milliards de paramètres remplit un format sans faute, mais ne construit pas un
+  récit** (accroche, rythme, chute). Lui donner le travail répétitif, faire relire la
+  structure par un modèle plus fort.
+- **Un agent qui ne peut pas faire ce qu'on lui demande bricole** (essais, message raccourci)
+  et le cache dans son compte rendu. Prévoir dans la skill le chemin de secours exact, et
+  relire ce qu'il a vraiment fait (export JSONL de la session).
 
+- **Outil terminal de Hermes v1 : 600 s au maximum au premier plan.** Au-delà, la commande passe en arrière-plan et l'agent n'en reçoit que les 2 000 derniers caractères. Pour une sortie longue, la relire ensuite (`--dernier`) plutôt que compter sur la sortie de l'appel.
+- **Dicter une commande à un agent : texte par heredoc**, jamais avec des `'\''`. L'agent « simplifie » l'échappement et casse le texte (le roi a reçu « navais », « quun »).
 - **Un petit modèle interprète mal** : lui donner des faits déjà rédigés, pas du JSON brut.
+- **Un petit modèle local s'appelle en direct, pas à travers l'agent** : l'agent lui fait
+  lire des dizaines de milliers de tokens avant le premier mot (21 min contre 1 min 30).
+- **La mémoire se met dans l'outil, pas dans l'agent** : un modèle faible qui doit
+  « repasser l'historique » lui-même finit par improviser.
+- **Un modèle gratuit sait exécuter, pas diagnostiquer** : il invente des options sans les
+  tester. La mise en place se fait avec un modèle solide, la routine avec le gratuit.
 - **Vérifier que la surveillance voit vraiment quelque chose** : fail2ban tournait, mais ne
   voyait rien.
 - **Les limites du compte ne sont pas la limite gratuite** (en Pay As You Go, elles la
@@ -143,3 +196,10 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - [ ] Vérifier que Gemma génère bien les titres des sessions.
 - [ ] Trouver pourquoi la locale a changé après le redémarrage du 19 décembre.
 - [ ] Plus tard : l'état du Pi dans le rapport quotidien.
+- [ ] Vérifier le premier résumé Korben de 7 h (22 décembre) sur Telegram.
+- [ ] Redéployer (skill ollama-demande 2.3.0), puis retester le relais par l'agent dans une
+  NOUVELLE session, avec une réplique contenant « vite » (chemin de secours du garde-fou).
+- [ ] Signaler à Hermes (Nous Research) le faux positif du garde-fou : `\bvite\s` bloque le
+  mot français « vite » dans un heredoc envoyé à un script.
+- [ ] Webapp v1 : un message envoyé par `hermes chat --resume` (pont Claude) n'apparaît
+  qu'après rafraîchissement ; chercher un envoi par l'API de la passerelle.

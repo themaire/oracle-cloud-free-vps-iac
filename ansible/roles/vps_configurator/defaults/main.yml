@@ -49,6 +49,9 @@ vps_tasks:
       - name: ollama.yml
         # Ollama local (127.0.0.1 seulement) : `vps_ollama_enabled: true` dans l'inventaire
         active: "{{ vps_ollama_enabled | default(false) | bool }}"
+      - name: hermes_ollama.yml
+        # Outil ollama_demande.py (appel direct du modèle local, sans l'agent) : Hermes + Ollama actifs
+        active: "{{ (hermes_agent | default(false) | bool) and (vps_ollama_enabled | default(false) | bool) }}"
       - name: wireguard.yml
         # Tunnel vers le serveur WireGuard de la Freebox : `vps_wireguard_enabled: true` dans l'inventaire
         active: "{{ vps_wireguard_enabled | default(false) | bool }}"
@@ -245,6 +248,25 @@ vps_ollama_hermes_model: "{{ vps_ollama_models | first }}"
 # Tâches annexes de Hermes envoyées à Ollama (gratuites et privées) ; [] = aucune
 vps_ollama_hermes_auxiliary_tasks:
   - title_generation
+
+# === Appel direct du modèle local par Hermes (hermes_ollama.yml) ===
+# ~/.hermes/scripts/ollama_demande.py "consigne" "message" : Ollama sans l'agent (bien plus rapide
+# sur CPU), + sa skill + un bloc dans SOUL.md ("" = pas de bloc).
+vps_hermes_ollama_tool_model: "{{ vps_ollama_models | first }}"
+vps_hermes_ollama_tool_timeout: 900 # secondes
+vps_hermes_ollama_tool_history_chars: 24000 # conversations : historique envoyé au plus (les plus vieux échanges tombent)
+vps_hermes_ollama_tool_skill_name: ollama-demande
+vps_hermes_ollama_tool_skill_category: productivity
+vps_hermes_ollama_tool_instruction: >-
+  Modèle local : pour une analyse simple d'un texte que tu as déjà (résumer, trier,
+  reformuler, classer), utilise
+  `python3 -I ~/.hermes/scripts/ollama_demande.py "consigne" "texte"` (skill
+  {{ vps_hermes_ollama_tool_skill_name }}). C'est gratuit et rien ne quitte le VPS, mais
+  c'est lent (1 à 5 min) et ce modèle n'a pas d'outils. Pour faire parler un personnage
+  ou tenir une conversation, ajoute `--conversation <nom>` : le script garde l'historique.
+  Tu transmets alors les messages mot pour mot (par heredoc, timeout 600), puis montres la
+  réplique donnée par `--dernier`, telle quelle ; n'écris jamais toi-même la réplique du
+  personnage.
 
 # === WireGuard vers la Freebox (wireguard.yml) ===
 # Clés, adresse, point de terminaison et LISTE BLANCHE : dans le vault (vault_wireguard_*).
