@@ -127,6 +127,25 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 
 ---
 
+## 25 décembre : l'agent perd son shell à la maison
+
+- **Le journal public ne liste plus les tâches ouvertes.** Une liste « à faire » qui dit
+  « fermer tel accès » est une carte des points faibles : elle vit désormais dans les notes
+  locales, non versionnées. La vraie correction reste de fermer ces accès, ce qui suit.
+- **L'agent n'a plus de shell sur la machine de la maison.** Son compte SSH ne peut lancer
+  qu'un script de mots-clés (état, disques, mémoire, température, services, mises à jour),
+  imposé par sshd (`ForceCommand`) : toute autre commande est refusée et journalisée.
+  Testé depuis le VPS : commandes libres, injection (`etat; id`), terminal, sftp et
+  redirection de port refusés.
+- **La clé de l'agent est passée dans un fichier de root.** Piège trouvé en préparant : le
+  `authorized_keys` appartenait au compte de l'agent, qui aurait pu retirer ses propres
+  restrictions (`restrict`, `command=`). Les règles sont maintenant dans
+  `sshd_config.d` et `AuthorizedKeysFile` pointe vers un fichier que seul root peut modifier.
+- Mémoire et skill de l'agent mises à jour ; redéploiement (skill `ollama-demande` 2.3.0
+  comprise), second passage sans changement.
+
+---
+
 ## Focus : la sauvegarde du poste
 
 **Le problème.** Ce qu'on cache volontairement à GitHub n'existait que sur le Mac. S'il meurt,
@@ -183,6 +202,9 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - **Bash** : `read` avec un séparateur tabulation fusionne les champs vides.
 - **git** : vérifier ce que contient un commit avant de pousser (un `git add` interrompu a
   laissé partir un commit incomplet, complété ensuite).
+- **Une restriction SSH doit vivre dans un fichier que le compte restreint ne peut pas
+  modifier** : `command=` dans son propre `authorized_keys` se retire en une ligne.
+  `Match User` + `ForceCommand` dans la configuration de sshd, clé dans un fichier de root.
 
 ## Ce qui reste à faire
 
