@@ -160,6 +160,8 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 - **Locale perdue à chaque redémarrage : trouvé.** systemd (`tmpfiles.d/debian.conf`) remplace
   `/etc/default/locale` par un lien vers `/etc/locale.conf` ; le rôle écrit maintenant dans le
   vrai fichier.
+- **La CI ne dépend plus d'Ansible Galaxy** : une panne du site (503) la rendait rouge sans
+  rapport avec le code. Le paquet PyPI `ansible` contient déjà les deux collections utilisées.
 
 ---
 

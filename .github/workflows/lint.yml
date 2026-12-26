@@ -32,12 +32,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install ansible-lint
-        run: pip install ansible-lint
-      - name: Install collections
-        run: ansible-galaxy collection install -r requirements.yml
+      # Le paquet « ansible » contient déjà community.general et ansible.posix :
+      # pas besoin d'Ansible Galaxy, dont une panne faisait échouer la CI.
+      - name: Install Ansible (collections included) and ansible-lint
+        run: pip install ansible ansible-lint
       - name: ansible-lint
-        run: ansible-lint roles/vps_configurator play_vps.yml
+        run: ansible-lint --offline roles/vps_configurator play_vps.yml
 
   shell:
     runs-on: ubuntu-latest
