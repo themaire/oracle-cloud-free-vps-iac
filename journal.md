@@ -144,6 +144,20 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 - Mémoire et skill de l'agent mises à jour ; redéploiement (skill `ollama-demande` 2.3.0
   comprise), second passage sans changement.
 
+## 26 décembre : un audit, et l'agent perd un accès root caché
+
+- **Audit du VPS avec HardenAudit** (qui embarque Lynis), code relu avant. Résultat :
+  0 critique, Lynis 66/100. Les points « élevés » étaient surtout du contexte (pas d'EDR,
+  règles de mots de passe alors que SSH n'accepte que les clés).
+- **Le vrai problème était classé « moyen »** : le compte de l'agent, sans sudo, était dans le
+  groupe `docker`, donc capable de devenir root. Retiré du rôle et de la VM ; vérifié :
+  Docker refusé, Telegram, Webapp et réponse de l'agent OK.
+- **La session systemd permanente (linger) gardait l'ancien groupe** : il a fallu la relancer
+  aussi, pas seulement la passerelle. Le rôle le fait maintenant tout seul.
+- **L'audit « en lecture seule » a installé LXD** : sur Ubuntu, `lxc` est un script qui installe
+  le snap au premier appel. LXD retiré, `lxd-installer.socket` désactivé à la main.
+- L'animation de l'outil a bloqué le premier essai (30 min) ; avec `--plain`, 3 minutes.
+
 ---
 
 ## Focus : la sauvegarde du poste
@@ -205,6 +219,9 @@ sans elle, aucune sauvegarde (ni du poste, ni de la VM) ne peut être restaurée
 - **Une restriction SSH doit vivre dans un fichier que le compte restreint ne peut pas
   modifier** : `command=` dans son propre `authorized_keys` se retire en une ligne.
   `Match User` + `ForceCommand` dans la configuration de sshd, clé dans un fichier de root.
+- **Le groupe `docker` vaut root** : un conteneur peut monter tout le disque. « Sans sudo » ne
+  suffit pas, regarder aussi les groupes du compte (`id`).
+- **La gravité donnée par un outil n'est pas la priorité** : la relire selon la machine.
 
 ## Ce qui reste à faire
 

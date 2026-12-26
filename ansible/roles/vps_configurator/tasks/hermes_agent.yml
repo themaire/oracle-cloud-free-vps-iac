@@ -26,8 +26,26 @@
     home: "{{ vps_hermes_home }}"
     shell: /bin/bash
     password_lock: true
-    groups: "{{ ['docker'] if (docker | default(false) | bool) else [] }}"
-    append: true
+  register: hermes_account
+
+# Jamais dans le groupe docker : il équivaut à root (un conteneur peut monter tout le disque).
+# Retrait explicite : une VM déployée avant le 26 décembre 2026 l'avait encore.
+- name: Read the groups of the hermes user
+  ansible.builtin.command:
+    cmd: "id -nG {{ vps_hermes_user }}"
+  register: hermes_groups
+  changed_when: false
+  check_mode: false
+  failed_when: false # simulation (--check) sur une VM neuve : le compte n'existe pas encore
+
+- name: Remove the hermes user from the docker group
+  ansible.builtin.command:
+    cmd: "gpasswd -d {{ vps_hermes_user }} docker"
+  when: "'docker' in hermes_groups.stdout.split()"
+  changed_when: true
+  notify:
+    - Restart hermes user session
+    - Restart hermes gateway
 
 # Systemd garde la session utilisateur de hermes active même sans connexion
 - name: Enable linger for the hermes user
