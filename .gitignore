@@ -43,6 +43,8 @@ oci_config*
 # --- Divers ---
 # Notes de travail de Claude Code propres à cette installation (CLAUDE.md, lui, est versionné)
 CLAUDE.local.md
+# Notes personnelles (idées, brouillons)
+docs/
 .DS_Store
 .vscode/
 .idea/
