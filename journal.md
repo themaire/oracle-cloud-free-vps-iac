@@ -157,6 +157,9 @@ dans le [README](README.md) ; ce journal raconte le chemin.
 - **L'audit « en lecture seule » a installé LXD** : sur Ubuntu, `lxc` est un script qui installe
   le snap au premier appel. LXD retiré, `lxd-installer.socket` désactivé à la main.
 - L'animation de l'outil a bloqué le premier essai (30 min) ; avec `--plain`, 3 minutes.
+- **Locale perdue à chaque redémarrage : trouvé.** systemd (`tmpfiles.d/debian.conf`) remplace
+  `/etc/default/locale` par un lien vers `/etc/locale.conf` ; le rôle écrit maintenant dans le
+  vrai fichier.
 
 ---
 

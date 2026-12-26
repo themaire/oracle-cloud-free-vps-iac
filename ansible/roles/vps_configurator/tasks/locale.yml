@@ -9,14 +9,23 @@
     name: '{{ vps_locale }}'
     state: present
 
+# Le fichier réel est /etc/locale.conf : à chaque démarrage, systemd (tmpfiles.d/debian.conf)
+# remplace /etc/default/locale par un lien vers lui.
 - name: Set default locale
   ansible.builtin.copy:
-    dest: /etc/default/locale
+    dest: /etc/locale.conf
     content: |
       LANG={{ vps_locale }}
       LC_CTYPE={{ vps_locale }}
       LC_MESSAGES={{ vps_locale }}
     mode: '0644'
+
+- name: Link /etc/default/locale to /etc/locale.conf (same link as systemd at boot)
+  ansible.builtin.file:
+    src: ../locale.conf
+    dest: /etc/default/locale
+    state: link
+    force: true
 
 - name: Install French man pages
   ansible.builtin.apt:
